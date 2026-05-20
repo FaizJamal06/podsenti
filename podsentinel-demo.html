@@ -1,0 +1,2708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PodSentinel — Autonomous Infrastructure Reasoning</title>
+<meta name="description" content="PodSentinel: Autonomous Kubernetes infrastructure reasoning engine with causal inference, multi-agent analysis, and chaos validation.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+/* ═══════════════════════════════════════════════════════════════
+   DESIGN TOKENS
+   ═══════════════════════════════════════════════════════════════ */
+:root {
+  /* Ground & Surface Hierarchy */
+  --ground: #080c12;
+  --surface-1: #0e1420;
+  --surface-2: #141c2a;
+  --surface-3: #1a2434;
+  --surface-4: #202c3e;
+  /* Accent */
+  --cyan: #00d4ff;
+  --cyan-dim: rgba(0, 212, 255, 0.15);
+  --cyan-glow: rgba(0, 212, 255, 0.3);
+  /* Semantic */
+  --danger: #ff3b3b;
+  --danger-dim: rgba(255, 59, 59, 0.15);
+  --warning: #ffb800;
+  --warning-dim: rgba(255, 184, 0, 0.15);
+  --success: #00e676;
+  --success-dim: rgba(0, 230, 118, 0.15);
+  /* Text */
+  --text-primary: rgba(255, 255, 255, 0.92);
+  --text-secondary: rgba(255, 255, 255, 0.55);
+  --text-tertiary: rgba(255, 255, 255, 0.3);
+  /* Border */
+  --border: rgba(255, 255, 255, 0.06);
+  --border-hover: rgba(255, 255, 255, 0.12);
+  /* Namespace Colors */
+  --ns-transit: #3b82f6;
+  --ns-municipal: #ef4444;
+  --ns-infra: #6b7fa3;
+  /* Fonts */
+  --font-ui: 'Instrument Sans', -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Consolas', monospace;
+  /* Layout */
+  --topbar-h: 52px;
+  --rail-w: 56px;
+  --label-w: 180px;
+  --context-w: 280px;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   RESET & BASE
+   ═══════════════════════════════════════════════════════════════ */
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%; overflow: hidden;
+  background: var(--ground);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+::selection { background: var(--cyan); color: var(--ground); }
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
+
+/* ═══════════════════════════════════════════════════════════════
+   KEYFRAMES
+   ═══════════════════════════════════════════════════════════════ */
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes pulse-anomaly {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+@keyframes pulse-glow {
+  0%, 100% { box-shadow: 0 0 8px rgba(0, 212, 255, 0.2); }
+  50% { box-shadow: 0 0 20px rgba(0, 212, 255, 0.5); }
+}
+@keyframes ticker-scroll {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+@keyframes node-pulse {
+  0%, 100% { filter: drop-shadow(0 0 4px rgba(255, 59, 59, 0.3)); }
+  50% { filter: drop-shadow(0 0 12px rgba(255, 59, 59, 0.7)); }
+}
+@keyframes draw-edge {
+  to { stroke-dashoffset: 0; }
+}
+@keyframes orb-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.2); }
+}
+@keyframes crossfade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes celebration-border {
+  0% { border-color: var(--border); }
+  50% { border-color: var(--cyan); }
+  100% { border-color: var(--border); }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   APPLICATION SHELL
+   ═══════════════════════════════════════════════════════════════ */
+#app {
+  display: flex; flex-direction: column;
+  width: 100%; height: 100%;
+}
+
+/* TOPBAR */
+.topbar {
+  height: var(--topbar-h); min-height: var(--topbar-h);
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 20px;
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--border);
+  z-index: 100;
+}
+.topbar-left { display: flex; align-items: center; gap: 12px; }
+.logo-mark {
+  width: 28px; height: 28px; position: relative;
+}
+.logo-mark svg { width: 28px; height: 28px; }
+.logo-text {
+  font-family: var(--font-ui);
+  font-weight: 600; font-size: 15px;
+  color: var(--text-primary); letter-spacing: -0.3px;
+}
+.topbar-center { display: flex; align-items: center; gap: 12px; }
+.cluster-selector {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 14px; border-radius: 6px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  cursor: pointer; position: relative;
+  font-family: var(--font-mono); font-size: 12px;
+  color: var(--text-primary); transition: border-color 0.15s;
+}
+.cluster-selector:hover { border-color: var(--border-hover); }
+.cluster-selector .chevron {
+  font-size: 10px; color: var(--text-secondary);
+  transition: transform 0.2s;
+}
+.cluster-selector.open .chevron { transform: rotate(180deg); }
+.cluster-dropdown {
+  position: absolute; top: calc(100% + 6px); left: 0; right: 0;
+  background: var(--surface-3); border: 1px solid var(--border);
+  border-radius: 6px; overflow: hidden;
+  display: none; z-index: 200;
+}
+.cluster-dropdown.show { display: block; }
+.cluster-option {
+  padding: 8px 14px; font-family: var(--font-mono); font-size: 12px;
+  cursor: pointer; color: var(--text-secondary);
+  transition: background 0.1s, color 0.1s;
+}
+.cluster-option:hover { background: var(--surface-4); color: var(--text-primary); }
+.cluster-option.active { color: var(--cyan); }
+.topbar-right { display: flex; align-items: center; gap: 16px; }
+.status-orbs { display: flex; align-items: center; gap: 10px; }
+.status-orb {
+  width: 10px; height: 10px; border-radius: 50%;
+  position: relative; cursor: pointer;
+}
+.status-orb::after {
+  content: ''; position: absolute; inset: -3px;
+  border-radius: 50%; opacity: 0.3;
+}
+.status-orb.green { background: var(--success); }
+.status-orb.green::after { background: var(--success); animation: orb-pulse 3s ease-in-out infinite; }
+.status-orb.yellow { background: var(--warning); }
+.status-orb.yellow::after { background: var(--warning); animation: orb-pulse 2s ease-in-out infinite; }
+.status-orb.cyan { background: var(--cyan); }
+.status-orb.cyan::after { background: var(--cyan); animation: orb-pulse 3s ease-in-out infinite 0.5s; }
+.orb-tooltip {
+  position: absolute; top: calc(100% + 10px); right: 0;
+  background: var(--surface-3); border: 1px solid var(--border);
+  border-radius: 4px; padding: 6px 10px; white-space: nowrap;
+  font-family: var(--font-mono); font-size: 11px;
+  color: var(--text-secondary); pointer-events: none;
+  opacity: 0; transition: opacity 0.15s; z-index: 200;
+}
+.status-orb:hover .orb-tooltip { opacity: 1; }
+.refresh-indicator {
+  font-family: var(--font-mono); font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+/* MAIN LAYOUT */
+.main-layout {
+  display: flex; flex: 1; overflow: hidden;
+}
+
+/* SIDEBAR */
+.sidebar {
+  display: flex; height: 100%; z-index: 50;
+}
+.icon-rail {
+  width: var(--rail-w); background: var(--surface-1);
+  border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; align-items: center;
+  padding: 12px 0; gap: 4px;
+}
+.icon-rail-spacer { flex: 1; }
+.nav-icon {
+  width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;
+  border-radius: 8px; cursor: pointer; position: relative;
+  color: var(--text-tertiary); transition: color 0.15s, background 0.15s;
+}
+.nav-icon:hover { color: var(--text-secondary); background: var(--surface-2); }
+.nav-icon.active {
+  color: var(--cyan);
+  background: var(--cyan-dim);
+}
+.nav-icon.active::before {
+  content: ''; position: absolute; left: -6px; top: 8px; bottom: 8px;
+  width: 3px; border-radius: 0 2px 2px 0; background: var(--cyan);
+}
+.nav-icon svg { width: 20px; height: 20px; stroke-width: 1.8; }
+.nav-badge {
+  position: absolute; top: 6px; right: 6px;
+  width: 16px; height: 16px; border-radius: 50%;
+  background: var(--danger); color: white;
+  font-size: 9px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--font-ui);
+}
+
+/* LABEL PANEL */
+.label-panel {
+  width: 0; overflow: hidden;
+  background: var(--surface-1); border-right: 1px solid var(--border);
+  transition: width 0.25s ease;
+}
+.label-panel.open { width: var(--label-w); }
+.label-panel-inner {
+  width: var(--label-w); padding: 16px 12px;
+}
+.label-section-title {
+  font-size: 10px; font-weight: 600; letter-spacing: 1.2px;
+  text-transform: uppercase; color: var(--text-tertiary);
+  margin-bottom: 8px;
+}
+.ns-tree-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 8px; border-radius: 4px; cursor: pointer;
+  color: var(--text-secondary); font-size: 12px;
+  transition: background 0.1s;
+}
+.ns-tree-item:hover { background: var(--surface-2); }
+.ns-dot {
+  width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0;
+}
+.ns-tree-children { padding-left: 22px; }
+.ns-pod-item {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 8px; font-family: var(--font-mono); font-size: 11px;
+  color: var(--text-tertiary); cursor: pointer; border-radius: 3px;
+}
+.ns-pod-item:hover { color: var(--text-secondary); background: var(--surface-2); }
+.pod-status-dot {
+  width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0;
+}
+
+/* MAIN CANVAS */
+.main-canvas {
+  flex: 1; overflow-y: auto; overflow-x: hidden;
+  padding: 24px; position: relative;
+}
+
+/* CONTEXT PANEL */
+.context-panel {
+  width: 0; overflow: hidden;
+  background: var(--surface-1); border-left: 1px solid var(--border);
+  transition: width 0.32s ease-out;
+}
+.context-panel.open { width: var(--context-w); }
+.context-panel-inner {
+  width: var(--context-w); padding: 20px 16px;
+}
+.context-close {
+  display: flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 6px;
+  background: none; border: 1px solid var(--border);
+  color: var(--text-secondary); cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+  float: right;
+}
+.context-close:hover { border-color: var(--text-secondary); color: var(--text-primary); }
+
+/* ═══════════════════════════════════════════════════════════════
+   SHARED COMPONENTS
+   ═══════════════════════════════════════════════════════════════ */
+.breadcrumb {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--text-tertiary); margin-bottom: 20px;
+}
+.breadcrumb span { cursor: pointer; transition: color 0.1s; }
+.breadcrumb span:hover { color: var(--text-secondary); }
+.breadcrumb .bc-sep { color: var(--text-tertiary); cursor: default; }
+.breadcrumb .bc-current { color: var(--text-primary); font-weight: 500; }
+
+.card {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 20px;
+  animation: fadeInUp 0.28s ease-out;
+}
+.card:hover { border-color: var(--border-hover); }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 8px; border-radius: 4px;
+  font-size: 10px; font-weight: 600; letter-spacing: 0.5px;
+  text-transform: uppercase; font-family: var(--font-mono);
+}
+.pill-cyan { background: var(--cyan-dim); color: var(--cyan); }
+.pill-danger { background: var(--danger-dim); color: var(--danger); }
+.pill-warning { background: var(--warning-dim); color: var(--warning); }
+.pill-success { background: var(--success-dim); color: var(--success); }
+.pill-ns-transit { background: rgba(59,130,246,0.15); color: var(--ns-transit); }
+.pill-ns-municipal { background: rgba(239,68,68,0.15); color: var(--ns-municipal); }
+.pill-ns-infra { background: rgba(107,127,163,0.15); color: var(--ns-infra); }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 16px; border-radius: 6px;
+  font-family: var(--font-ui); font-size: 12px; font-weight: 600;
+  cursor: pointer; border: none;
+  transition: all 0.15s;
+}
+.btn-primary {
+  background: var(--cyan); color: var(--ground);
+}
+.btn-primary:hover { filter: brightness(1.15); transform: translateY(-1px); }
+.btn-outline {
+  background: none; border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+.btn-outline:hover { border-color: var(--cyan); color: var(--cyan); }
+.btn-danger {
+  background: var(--danger); color: white;
+}
+.btn-danger:hover { filter: brightness(1.15); }
+.btn:disabled {
+  opacity: 0.4; pointer-events: none;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   SCREEN 1 — OVERVIEW
+   ═══════════════════════════════════════════════════════════════ */
+.overview-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 16px;
+  height: calc(100% - 64px);
+}
+.overview-cell {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 20px;
+  animation: fadeInUp 0.28s ease-out both;
+  display: flex; flex-direction: column;
+}
+.overview-cell:nth-child(2) { animation-delay: 0.06s; }
+.overview-cell:nth-child(3) { animation-delay: 0.12s; }
+.overview-cell:nth-child(4) { animation-delay: 0.18s; }
+.cell-title {
+  font-size: 10px; font-weight: 600; letter-spacing: 1.2px;
+  text-transform: uppercase; color: var(--text-tertiary);
+  margin-bottom: 16px;
+}
+/* Gauge */
+.gauge-container {
+  flex: 1; display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+}
+.gauge-svg { max-width: 260px; width: 100%; }
+.gauge-stats {
+  display: flex; gap: 24px; margin-top: 16px;
+}
+.gauge-stat {
+  text-align: center;
+}
+.gauge-stat-value {
+  font-family: var(--font-mono); font-size: 18px;
+  font-weight: 600; color: var(--text-primary);
+}
+.gauge-stat-label {
+  font-size: 10px; color: var(--text-tertiary);
+  text-transform: uppercase; letter-spacing: 0.5px;
+}
+/* Agent Grid */
+.agent-grid {
+  display: grid; grid-template-columns: 1fr 1fr;
+  gap: 10px; flex: 1;
+}
+.agent-card-mini {
+  background: var(--surface-3); border: 1px solid var(--border);
+  border-radius: 6px; padding: 14px;
+  transition: border-color 0.15s, transform 0.15s;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.agent-card-mini:hover {
+  border-color: var(--border-hover); transform: translateY(-2px);
+}
+.agent-card-header {
+  display: flex; align-items: center; justify-content: space-between;
+}
+.agent-card-name {
+  font-size: 12px; font-weight: 600; color: var(--text-primary);
+  display: flex; align-items: center; gap: 6px;
+}
+.agent-card-name svg { width: 16px; height: 16px; }
+.agent-status {
+  font-family: var(--font-mono); font-size: 10px;
+  font-weight: 600; letter-spacing: 0.5px;
+}
+.agent-status.active { color: var(--success); }
+.agent-status.alert { color: var(--danger); animation: pulse-anomaly 2s infinite; }
+.agent-last-action {
+  font-size: 11px; color: var(--text-secondary);
+  line-height: 1.4; flex: 1;
+}
+.agent-confidence {
+  font-family: var(--font-mono); font-size: 11px;
+  color: var(--cyan); font-weight: 500;
+}
+/* Anomaly Card */
+.anomaly-card-main {
+  flex: 1; display: flex; flex-direction: column;
+  border-left: 4px solid var(--danger);
+  background: var(--surface-3); border-radius: 0 6px 6px 0;
+  padding: 20px; margin-top: -4px;
+}
+.anomaly-pod-name {
+  font-family: var(--font-mono); font-size: 20px;
+  font-weight: 600; color: var(--text-primary);
+  margin-bottom: 4px;
+}
+.anomaly-big-stat {
+  font-family: var(--font-mono); font-size: 28px;
+  font-weight: 700; color: var(--danger);
+  margin: 12px 0;
+}
+.anomaly-sub {
+  font-family: var(--font-mono); font-size: 12px;
+  color: var(--text-secondary); margin-bottom: 16px;
+}
+.anomaly-cta {
+  margin-top: auto;
+}
+/* Mini Causal */
+.mini-causal {
+  flex: 1; display: flex; align-items: center; justify-content: center;
+}
+.mini-causal svg { width: 100%; max-width: 300px; }
+/* Event Ticker */
+.event-ticker-container {
+  height: 48px; background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: 8px;
+  overflow: hidden; margin-top: 16px;
+  display: flex; align-items: center;
+}
+.event-ticker-track {
+  display: flex; align-items: center;
+  white-space: nowrap;
+  animation: ticker-scroll 40s linear infinite;
+}
+.event-ticker-container:hover .event-ticker-track {
+  animation-play-state: paused;
+}
+.ticker-item {
+  font-family: var(--font-mono); font-size: 11px;
+  padding: 0 24px; color: var(--text-secondary);
+  display: inline-flex; align-items: center; gap: 8px;
+  flex-shrink: 0;
+}
+.ticker-item .ticker-time { color: var(--text-tertiary); }
+.ticker-item.critical { color: var(--danger); }
+.ticker-item.warning { color: var(--warning); }
+.ticker-item.info { color: var(--cyan); }
+.ticker-sep { color: var(--text-tertiary); margin: 0 8px; }
+
+/* ═══════════════════════════════════════════════════════════════
+   SCREEN 2 — TOPOLOGY
+   ═══════════════════════════════════════════════════════════════ */
+.topology-container {
+  width: 100%; height: 100%;
+  position: relative;
+}
+.topo-controls {
+  display: flex; align-items: center; gap: 12px;
+  margin-bottom: 16px;
+}
+.topo-control-select {
+  padding: 6px 12px; border-radius: 4px;
+  background: var(--surface-3); border: 1px solid var(--border);
+  color: var(--text-secondary); font-size: 11px;
+  font-family: var(--font-ui); cursor: pointer;
+}
+.topo-sync {
+  margin-left: auto; font-family: var(--font-mono);
+  font-size: 11px; color: var(--text-tertiary);
+}
+.topo-canvas {
+  width: 100%; height: calc(100% - 52px);
+  border-radius: 8px; overflow: hidden;
+  background: var(--surface-1); border: 1px solid var(--border);
+}
+.topo-canvas svg { width: 100%; height: 100%; }
+.hex-node { cursor: pointer; }
+.hex-node:hover .hex-shape { stroke-width: 2; }
+.hex-label {
+  font-family: var(--font-mono); font-size: 10px;
+  fill: var(--text-primary); text-anchor: middle;
+}
+.hex-sublabel {
+  font-family: var(--font-mono); font-size: 8px;
+  fill: var(--text-secondary); text-anchor: middle;
+}
+.topo-tooltip {
+  position: absolute; pointer-events: none;
+  background: var(--surface-3); border: 1px solid var(--border);
+  border-radius: 6px; padding: 14px;
+  font-family: var(--font-mono); font-size: 11px;
+  min-width: 260px; display: none; z-index: 100;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+}
+.topo-tooltip.show { display: block; animation: fadeInUp 0.15s ease-out; }
+.tooltip-header {
+  display: flex; justify-content: space-between;
+  align-items: center; margin-bottom: 10px;
+  padding-bottom: 10px; border-bottom: 1px solid var(--border);
+}
+.tooltip-pod-name { font-weight: 600; color: var(--text-primary); font-size: 12px; }
+.tooltip-row {
+  display: flex; justify-content: space-between;
+  padding: 3px 0; color: var(--text-secondary);
+}
+.tooltip-row-value { color: var(--text-primary); }
+.tooltip-meter {
+  display: inline-flex; align-items: center; gap: 4px;
+}
+.tooltip-meter-bar {
+  width: 80px; height: 4px; background: var(--surface-1);
+  border-radius: 2px; overflow: hidden;
+}
+.tooltip-meter-fill {
+  height: 100%; border-radius: 2px;
+  transition: width 0.3s;
+}
+.tooltip-action {
+  margin-top: 12px; padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.tooltip-action a {
+  color: var(--cyan); text-decoration: none;
+  font-size: 11px; cursor: pointer;
+  display: flex; align-items: center; gap: 4px;
+}
+.tooltip-action a:hover { text-decoration: underline; }
+.edge-label {
+  font-family: var(--font-mono); font-size: 10px;
+  fill: var(--text-secondary);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   SCREEN 3 — DIAGNOSTICS
+   ═══════════════════════════════════════════════════════════════ */
+.diag-layout {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 20px;
+  height: 100%;
+  min-height: 0;
+}
+.diag-left, .diag-right {
+  display: flex; flex-direction: column; gap: 16px;
+  overflow-y: auto;
+}
+/* Incident Header */
+.incident-header {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-left: 4px solid var(--danger); border-radius: 0 8px 8px 0;
+  padding: 20px 24px;
+  animation: fadeInUp 0.28s ease-out;
+}
+.incident-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  margin-bottom: 10px;
+}
+.incident-badge .dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--danger); animation: pulse-anomaly 2s infinite;
+}
+.incident-badge-text {
+  font-size: 11px; font-weight: 700; letter-spacing: 1px;
+  text-transform: uppercase; color: var(--danger);
+}
+.incident-id {
+  font-family: var(--font-mono); font-size: 11px;
+  color: var(--text-tertiary); float: right;
+}
+.incident-pod {
+  font-family: var(--font-mono); font-size: 22px;
+  font-weight: 600; color: var(--text-primary);
+  margin-bottom: 4px;
+}
+.incident-meta {
+  font-size: 12px; color: var(--text-secondary);
+  margin-bottom: 12px;
+}
+.incident-oom {
+  font-family: var(--font-mono); font-size: 20px;
+  font-weight: 700; color: var(--danger);
+  display: flex; align-items: center; gap: 8px;
+}
+.incident-oom-label {
+  font-size: 12px; font-weight: 400;
+  color: var(--text-secondary);
+}
+.incident-confidence {
+  font-family: var(--font-mono); font-size: 12px;
+  color: var(--text-secondary); margin-top: 8px;
+}
+/* NLP Report */
+.nlp-report {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 20px 24px;
+  animation: fadeInUp 0.28s ease-out 0.08s both;
+}
+.nlp-section { margin-bottom: 20px; }
+.nlp-section:last-child { margin-bottom: 0; }
+.nlp-section-title {
+  font-family: var(--font-mono); font-size: 11px;
+  font-weight: 700; letter-spacing: 0.8px;
+  color: var(--cyan); margin-bottom: 2px;
+}
+.nlp-section-title.root-cause { color: var(--warning); }
+.nlp-section-title.action { color: var(--success); }
+.nlp-divider {
+  height: 1px; background: var(--border);
+  margin-bottom: 10px;
+}
+.nlp-text {
+  font-family: var(--font-mono); font-size: 12px;
+  line-height: 1.7; color: var(--text-secondary);
+  white-space: pre-wrap;
+}
+.nlp-text .highlight { color: var(--text-primary); font-weight: 500; }
+.nlp-text .cmd {
+  color: var(--cyan); display: block;
+  padding: 2px 0;
+}
+/* Anomaly Chart */
+.anomaly-chart {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 20px;
+  animation: fadeInUp 0.28s ease-out 0.16s both;
+}
+.anomaly-chart svg { width: 100%; }
+/* Causal Graph */
+.causal-graph {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 20px;
+  animation: fadeInUp 0.28s ease-out 0.08s both;
+}
+.causal-graph svg { width: 100%; }
+.causal-formula {
+  text-align: center; margin-top: 16px;
+  font-family: var(--font-mono); font-size: 13px;
+  color: var(--cyan); letter-spacing: 0.5px;
+  padding: 10px; background: var(--cyan-dim);
+  border-radius: 4px;
+}
+/* FAISS Logs */
+.faiss-logs {
+  background: var(--ground); border: 1px solid var(--border);
+  border-radius: 8px; padding: 16px 20px;
+  animation: fadeInUp 0.28s ease-out 0.16s both;
+}
+.faiss-header {
+  font-family: var(--font-mono); font-size: 11px;
+  font-weight: 700; color: var(--cyan); letter-spacing: 0.8px;
+  margin-bottom: 2px;
+}
+.faiss-meta {
+  font-family: var(--font-mono); font-size: 10px;
+  color: var(--text-tertiary); margin-bottom: 10px;
+}
+.faiss-divider {
+  height: 1px; background: var(--border); margin-bottom: 12px;
+}
+.faiss-entry {
+  margin-bottom: 12px; padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255,255,255,0.03);
+}
+.faiss-entry:last-child { margin-bottom: 0; border-bottom: none; padding-bottom: 0; }
+.faiss-entry-header {
+  display: flex; align-items: center; gap: 8px;
+  font-family: var(--font-mono); font-size: 11px;
+  margin-bottom: 4px;
+}
+.faiss-timestamp { color: var(--text-tertiary); }
+.faiss-level { font-weight: 700; }
+.faiss-level.error { color: var(--danger); }
+.faiss-level.warn { color: var(--warning); }
+.faiss-source { color: var(--text-tertiary); }
+.faiss-message {
+  font-family: var(--font-mono); font-size: 11px;
+  color: var(--text-secondary); padding-left: 2px;
+  line-height: 1.5;
+}
+.faiss-similarity {
+  font-family: var(--font-mono); font-size: 10px;
+  color: var(--cyan); margin-top: 4px;
+}
+/* Export */
+.export-container { position: relative; display: inline-block; }
+.export-dropdown {
+  position: absolute; top: calc(100% + 4px); right: 0;
+  background: var(--surface-3); border: 1px solid var(--border);
+  border-radius: 6px; min-width: 180px; display: none; z-index: 100;
+}
+.export-dropdown.show { display: block; }
+.export-option {
+  padding: 8px 14px; font-size: 12px; cursor: pointer;
+  color: var(--text-secondary); transition: background 0.1s;
+}
+.export-option:hover { background: var(--surface-4); color: var(--text-primary); }
+
+/* ═══════════════════════════════════════════════════════════════
+   SCREEN 4 — AGENTS
+   ═══════════════════════════════════════════════════════════════ */
+.agents-layout {
+  display: flex; flex-direction: column; gap: 20px; height: 100%;
+}
+.agents-cards-strip {
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+.agent-card-full {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 16px;
+  animation: fadeInUp 0.28s ease-out both;
+  transition: border-color 0.15s, transform 0.15s;
+}
+.agent-card-full:nth-child(2) { animation-delay: 0.06s; }
+.agent-card-full:nth-child(3) { animation-delay: 0.12s; }
+.agent-card-full:nth-child(4) { animation-delay: 0.18s; }
+.agent-card-full:hover { border-color: var(--border-hover); transform: translateY(-2px); }
+.agent-full-header {
+  display: flex; align-items: center; gap: 10px; margin-bottom: 12px;
+}
+.agent-icon-box {
+  width: 36px; height: 36px; border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--surface-3);
+}
+.agent-icon-box svg { width: 18px; height: 18px; }
+.agent-full-name { font-weight: 600; font-size: 13px; }
+.agent-full-status {
+  font-family: var(--font-mono); font-size: 10px;
+  font-weight: 600; letter-spacing: 0.5px;
+}
+.agent-focus {
+  font-size: 11px; color: var(--text-secondary);
+  margin-bottom: 8px;
+}
+.agent-inference {
+  font-family: var(--font-mono); font-size: 11px;
+  color: var(--text-secondary); margin-bottom: 10px;
+  line-height: 1.4;
+}
+.agent-sparkline {
+  display: flex; align-items: center; gap: 8px;
+}
+.agent-sparkline-label {
+  font-size: 10px; color: var(--text-tertiary);
+}
+.agent-sparkline svg { height: 20px; flex: 1; }
+/* Baseline */
+.baseline-container {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 16px 20px;
+  animation: fadeInUp 0.28s ease-out 0.24s both;
+}
+.baseline-title {
+  font-size: 12px; font-weight: 600; color: var(--text-primary);
+  margin-bottom: 12px;
+}
+.baseline-bar-container {
+  display: flex; align-items: center; gap: 12px; margin-bottom: 8px;
+}
+.baseline-bar {
+  flex: 1; height: 6px; background: var(--surface-4);
+  border-radius: 3px; overflow: hidden;
+}
+.baseline-bar-fill {
+  height: 100%; background: var(--cyan);
+  border-radius: 3px; width: 100%;
+}
+.baseline-label {
+  font-family: var(--font-mono); font-size: 11px; color: var(--success);
+  white-space: nowrap;
+}
+.baseline-hours {
+  display: flex; justify-content: space-between;
+  margin-top: 4px;
+}
+.baseline-hour-bar {
+  width: 3px; border-radius: 1px;
+  background: var(--surface-4);
+}
+/* Agent Bus */
+.agent-bus-layout {
+  flex: 1; display: grid; grid-template-columns: 1.2fr 1fr;
+  gap: 16px; min-height: 0;
+}
+.agent-bus {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 16px; overflow-y: auto;
+}
+.bus-title {
+  font-size: 10px; font-weight: 600; letter-spacing: 1.2px;
+  text-transform: uppercase; color: var(--text-tertiary);
+  margin-bottom: 12px;
+}
+.bus-message {
+  margin-bottom: 12px; padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255,255,255,0.03);
+  animation: fadeInUp 0.28s ease-out;
+}
+.bus-message:last-child { border-bottom: none; }
+.bus-msg-header {
+  font-family: var(--font-mono); font-size: 10px;
+  color: var(--text-tertiary); margin-bottom: 4px;
+  display: flex; align-items: center; gap: 8px;
+}
+.bus-msg-agent { font-weight: 600; }
+.bus-msg-agent.memory { color: var(--danger); }
+.bus-msg-agent.log { color: var(--warning); }
+.bus-msg-agent.cpu { color: var(--ns-transit); }
+.bus-msg-agent.causal { color: var(--cyan); }
+.bus-msg-body {
+  font-family: var(--font-mono); font-size: 11px;
+  color: var(--text-secondary); line-height: 1.5;
+  white-space: pre-wrap;
+}
+.consensus-panel {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 16px; overflow-y: auto;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   SCREEN 5 — CHAOS LAB
+   ═══════════════════════════════════════════════════════════════ */
+.chaos-layout {
+  display: flex; flex-direction: column; gap: 16px; height: 100%;
+}
+.chaos-cards-strip {
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+.chaos-card {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 16px;
+  animation: fadeInUp 0.28s ease-out both;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.chaos-card:nth-child(2) { animation-delay: 0.06s; }
+.chaos-card:nth-child(3) { animation-delay: 0.12s; }
+.chaos-card-header {
+  display: flex; align-items: center; justify-content: space-between;
+}
+.chaos-card-name { font-weight: 600; font-size: 13px; }
+.chaos-type-badge {
+  font-family: var(--font-mono); font-size: 9px; font-weight: 700;
+  letter-spacing: 0.8px; padding: 2px 6px; border-radius: 3px;
+}
+.chaos-type-badge.stress { background: var(--danger-dim); color: var(--danger); }
+.chaos-type-badge.network { background: var(--warning-dim); color: var(--warning); }
+.chaos-type-badge.disk { background: rgba(107,127,163,0.2); color: var(--ns-infra); }
+.chaos-target {
+  font-family: var(--font-mono); font-size: 11px;
+  color: var(--text-secondary);
+}
+.chaos-description {
+  font-size: 11px; color: var(--text-secondary);
+  line-height: 1.4;
+}
+.chaos-expected {
+  font-size: 11px; color: var(--text-tertiary);
+  line-height: 1.4; font-style: italic;
+}
+.chaos-status-row {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-top: auto;
+}
+.chaos-status {
+  font-family: var(--font-mono); font-size: 11px;
+  font-weight: 600; letter-spacing: 0.5px;
+}
+.chaos-status.ready { color: var(--text-tertiary); }
+.chaos-status.running { color: var(--warning); }
+.chaos-status.passed { color: var(--success); }
+.chaos-progress {
+  width: 100%; height: 3px; background: var(--surface-4);
+  border-radius: 2px; overflow: hidden; margin-top: 6px;
+}
+.chaos-progress-fill {
+  height: 100%; background: var(--warning); border-radius: 2px;
+  transition: width 0.3s;
+}
+/* Chaos Log */
+.chaos-log-container {
+  flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px;
+}
+.chaos-log {
+  flex: 1; background: var(--ground); border: 1px solid var(--border);
+  border-radius: 8px; padding: 14px 16px;
+  font-family: var(--font-mono); font-size: 11px;
+  overflow-y: auto; line-height: 1.8;
+}
+.chaos-log-line { animation: fadeInUp 0.06s ease-out; }
+.chaos-log-line.chaos-mesh { color: var(--text-tertiary); }
+.chaos-log-line.agent-line { color: var(--cyan); }
+.chaos-log-line.alert-line { color: var(--danger); font-weight: 600; }
+.chaos-log-line.pass-line { color: var(--success); font-weight: 600; }
+/* Validation Matrix */
+.validation-matrix {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; overflow: hidden;
+  transition: border-color 1s;
+}
+.validation-matrix.celebrate {
+  animation: celebration-border 1.5s ease;
+}
+.matrix-table {
+  width: 100%; border-collapse: collapse;
+  font-family: var(--font-mono); font-size: 11px;
+}
+.matrix-table th {
+  padding: 10px 14px; text-align: left;
+  font-size: 10px; font-weight: 600; letter-spacing: 0.8px;
+  text-transform: uppercase; color: var(--text-tertiary);
+  background: var(--surface-3); border-bottom: 1px solid var(--border);
+}
+.matrix-table td {
+  padding: 10px 14px; border-bottom: 1px solid rgba(255,255,255,0.03);
+  color: var(--text-secondary);
+}
+.matrix-table tr.passed td {
+  color: var(--text-primary);
+  background: rgba(0, 230, 118, 0.04);
+}
+.matrix-result { font-weight: 700; }
+.matrix-result.pass { color: var(--success); }
+.matrix-result.pending { color: var(--text-tertiary); }
+.validated-badge {
+  display: none; text-align: center; padding: 10px;
+  font-family: var(--font-mono); font-size: 13px;
+  font-weight: 700; color: var(--cyan); letter-spacing: 1px;
+}
+.validated-badge.show { display: block; animation: fadeInUp 0.28s ease-out; }
+
+/* ═══════════════════════════════════════════════════════════════
+   MODALS
+   ═══════════════════════════════════════════════════════════════ */
+.modal-overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.6);
+  display: none; align-items: center; justify-content: center;
+  z-index: 500;
+}
+.modal-overlay.show { display: flex; }
+.modal {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 12px; padding: 24px;
+  max-width: 520px; width: 90%;
+  animation: fadeInUp 0.2s ease-out;
+  max-height: 80vh; overflow-y: auto;
+}
+.modal-title {
+  font-size: 16px; font-weight: 600; margin-bottom: 20px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.modal-close {
+  background: none; border: none; color: var(--text-secondary);
+  cursor: pointer; font-size: 18px;
+}
+/* Shortcuts Modal */
+.shortcut-grid {
+  display: grid; grid-template-columns: auto 1fr;
+  gap: 8px 16px; align-items: center;
+}
+.shortcut-key {
+  font-family: var(--font-mono); font-size: 12px;
+  background: var(--surface-3); border: 1px solid var(--border);
+  border-radius: 4px; padding: 3px 8px;
+  color: var(--text-primary); text-align: center;
+}
+.shortcut-desc {
+  font-size: 12px; color: var(--text-secondary);
+}
+/* Settings Modal */
+.settings-group { margin-bottom: 20px; }
+.settings-group-title {
+  font-size: 11px; font-weight: 600; letter-spacing: 0.8px;
+  text-transform: uppercase; color: var(--text-tertiary);
+  margin-bottom: 10px;
+}
+.settings-row {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 0;
+}
+.settings-label { font-size: 12px; color: var(--text-secondary); }
+.settings-value {
+  font-family: var(--font-mono); font-size: 12px;
+  background: var(--surface-3); border: 1px solid var(--border);
+  border-radius: 4px; padding: 4px 10px;
+  color: var(--text-primary);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   UTILITY
+   ═══════════════════════════════════════════════════════════════ */
+.hidden { display: none !important; }
+.mono { font-family: var(--font-mono); }
+.text-cyan { color: var(--cyan); }
+.text-danger { color: var(--danger); }
+.text-warning { color: var(--warning); }
+.text-success { color: var(--success); }
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div class="topbar-left">
+      <div class="logo-mark">
+        <svg viewBox="0 0 28 28" fill="none">
+          <polygon points="14,2 24,8 24,20 14,26 4,20 4,8" fill="none" stroke="#00d4ff" stroke-width="1.5" opacity="0.5" transform="translate(-2,-1)"/>
+          <polygon points="14,2 24,8 24,20 14,26 4,20 4,8" fill="none" stroke="#00d4ff" stroke-width="1.5" opacity="0.9" transform="translate(2,1)"/>
+        </svg>
+      </div>
+      <span class="logo-text">PodSentinel</span>
+    </div>
+    <div class="topbar-center">
+      <div class="cluster-selector" id="clusterSelector" onclick="toggleCluster()">
+        <span id="clusterName">smart-city-node-01</span>
+        <span class="chevron">▾</span>
+        <div class="cluster-dropdown" id="clusterDropdown">
+          <div class="cluster-option active" onclick="selectCluster(this, 'smart-city-node-01')">smart-city-node-01</div>
+          <div class="cluster-option" onclick="selectCluster(this, 'university-lab-k3s')">university-lab-k3s</div>
+          <div class="cluster-option" onclick="selectCluster(this, 'industrial-edge-02')">industrial-edge-02</div>
+        </div>
+      </div>
+      <span class="refresh-indicator" id="refreshIndicator">Last sync: 0s ago</span>
+    </div>
+    <div class="topbar-right">
+      <div class="status-orbs">
+        <div class="status-orb green">
+          <div class="orb-tooltip">K3s v1.29.2 · Healthy</div>
+        </div>
+        <div class="status-orb yellow">
+          <div class="orb-tooltip">2 active anomalies</div>
+        </div>
+        <div class="status-orb cyan">
+          <div class="orb-tooltip">4/4 agents online</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN LAYOUT -->
+  <div class="main-layout">
+    <!-- SIDEBAR -->
+    <div class="sidebar">
+      <div class="icon-rail">
+        <div class="nav-icon active" data-view="overview" onclick="navigate('overview')" title="Overview">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        </div>
+        <div class="nav-icon" data-view="topology" onclick="navigate('topology')" title="Topology">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/><circle cx="12" cy="12" r="2"/><line x1="7.5" y1="7.5" x2="10.5" y2="10.5"/><line x1="13.5" y1="10.5" x2="16.5" y2="7.5"/><line x1="7.5" y1="16.5" x2="10.5" y2="13.5"/><line x1="13.5" y1="13.5" x2="16.5" y2="16.5"/></svg>
+        </div>
+        <div class="nav-icon" data-view="diagnostics" onclick="navigate('diagnostics')" title="Diagnostics">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 2a8 8 0 0 0-8 8c0 6 8 12 8 12s8-6 8-12a8 8 0 0 0-8-8z"/><circle cx="12" cy="10" r="3"/></svg>
+        </div>
+        <div class="nav-icon" data-view="agents" onclick="navigate('agents')" title="Agents">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+        </div>
+        <div class="nav-icon" data-view="chaos" onclick="navigate('chaos')" title="Chaos Lab">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"/><path d="M8.5 2h7"/><path d="M7 16.5h10"/></svg>
+          <div class="nav-badge" id="anomalyBadge">2</div>
+        </div>
+        <div class="icon-rail-spacer"></div>
+        <div class="nav-icon" onclick="openSettings()" title="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3"/><path d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72l1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+        </div>
+      </div>
+      <div class="label-panel" id="labelPanel">
+        <div class="label-panel-inner">
+          <div class="label-section-title">Namespaces</div>
+          <div class="ns-tree-item" onclick="this.nextElementSibling.classList.toggle('hidden')">
+            <div class="ns-dot" style="background:var(--ns-transit)"></div>
+            <span>transit</span>
+          </div>
+          <div class="ns-tree-children">
+            <div class="ns-pod-item"><div class="pod-status-dot" style="background:var(--success)"></div>camera-analytics</div>
+            <div class="ns-pod-item"><div class="pod-status-dot" style="background:var(--success)"></div>transit-scheduler</div>
+          </div>
+          <div class="ns-tree-item" onclick="this.nextElementSibling.classList.toggle('hidden')">
+            <div class="ns-dot" style="background:var(--ns-municipal)"></div>
+            <span>municipal</span>
+          </div>
+          <div class="ns-tree-children">
+            <div class="ns-pod-item"><div class="pod-status-dot" style="background:var(--danger)"></div>billing-service</div>
+            <div class="ns-pod-item"><div class="pod-status-dot" style="background:var(--warning)"></div>permit-api</div>
+          </div>
+          <div class="ns-tree-item" onclick="this.nextElementSibling.classList.toggle('hidden')">
+            <div class="ns-dot" style="background:var(--ns-infra)"></div>
+            <span>infra</span>
+          </div>
+          <div class="ns-tree-children">
+            <div class="ns-pod-item"><div class="pod-status-dot" style="background:var(--success)"></div>postgres-primary</div>
+            <div class="ns-pod-item"><div class="pod-status-dot" style="background:var(--success)"></div>redis-cache</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MAIN CANVAS -->
+    <div class="main-canvas" id="mainCanvas"></div>
+
+    <!-- CONTEXT PANEL -->
+    <div class="context-panel" id="contextPanel">
+      <div class="context-panel-inner" id="contextPanelInner"></div>
+    </div>
+  </div>
+</div>
+
+<!-- KEYBOARD SHORTCUTS MODAL -->
+<div class="modal-overlay" id="shortcutsModal">
+  <div class="modal">
+    <div class="modal-title">
+      Keyboard Shortcuts
+      <button class="modal-close" onclick="closeShortcuts()">✕</button>
+    </div>
+    <div class="shortcut-grid">
+      <div class="shortcut-key">G O</div><div class="shortcut-desc">Go to Overview</div>
+      <div class="shortcut-key">G T</div><div class="shortcut-desc">Go to Topology</div>
+      <div class="shortcut-key">G D</div><div class="shortcut-desc">Go to Diagnostics</div>
+      <div class="shortcut-key">G A</div><div class="shortcut-desc">Go to Agents</div>
+      <div class="shortcut-key">G C</div><div class="shortcut-desc">Go to Chaos Lab</div>
+      <div class="shortcut-key">?</div><div class="shortcut-desc">Show this dialog</div>
+      <div class="shortcut-key">Esc</div><div class="shortcut-desc">Close panel / modal</div>
+      <div class="shortcut-key">S</div><div class="shortcut-desc">Toggle sidebar</div>
+    </div>
+  </div>
+</div>
+
+<!-- SETTINGS MODAL -->
+<div class="modal-overlay" id="settingsModal">
+  <div class="modal" style="max-width:440px">
+    <div class="modal-title">
+      Settings
+      <button class="modal-close" onclick="closeSettings()">✕</button>
+    </div>
+    <div class="settings-group">
+      <div class="settings-group-title">Data Collection</div>
+      <div class="settings-row"><span class="settings-label">Scrape Interval</span><span class="settings-value">15s</span></div>
+      <div class="settings-row"><span class="settings-label">Warmup Period</span><span class="settings-value">24h</span></div>
+      <div class="settings-row"><span class="settings-label">eBPF Trace Points</span><span class="settings-value">sys_enter_connect, inet_sock_set_state</span></div>
+    </div>
+    <div class="settings-group">
+      <div class="settings-group-title">Alert Thresholds</div>
+      <div class="settings-row"><span class="settings-label">Memory Warning</span><span class="settings-value">75%</span></div>
+      <div class="settings-row"><span class="settings-label">Memory Critical</span><span class="settings-value">85%</span></div>
+      <div class="settings-row"><span class="settings-label">CPU Throttle</span><span class="settings-value">80%</span></div>
+    </div>
+    <div class="settings-group">
+      <div class="settings-group-title">Inference Engine</div>
+      <div class="settings-row"><span class="settings-label">Ollama Model</span><span class="settings-value">llama3:8b-instruct-q4_K_M</span></div>
+      <div class="settings-row"><span class="settings-label">FAISS Index</span><span class="settings-value">IVF256,PQ32</span></div>
+      <div class="settings-row"><span class="settings-label">Causal Backend</span><span class="settings-value">DoWhy v0.11</span></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ═══════════════════════════════════════════════════════════════
+   GLOBAL STATE
+   ═══════════════════════════════════════════════════════════════ */
+const STATE = {
+  currentView: 'overview',
+  selectedPod: null,
+  oomCountdown: 1063,
+  clusterStressIndex: 67,
+  stressDirection: 1,
+  refreshTimer: 0,
+  agentMessages: [],
+  agentMessageIndex: 0,
+  chaosResults: { mem: null, cpu: null, disk: null },
+  chaosLogLines: [],
+  chaosRunning: null,
+  sidebarPinned: false,
+  contextPanelOpen: false,
+  lastKey: null,
+};
+
+const TIMERS = {};
+
+/* ═══════════════════════════════════════════════════════════════
+   DEMO DATA
+   ═══════════════════════════════════════════════════════════════ */
+const PODS = {
+  'billing-service': {
+    id: 'billing-service', fullName: 'billing-service-3a1f',
+    namespace: 'municipal', cpu: 34, cpuLimit: 500,
+    memory: 420, memoryLimit: 512, pvc: null,
+    restarts: 2, lastRestart: '14:22',
+    status: 'critical', x: 0, y: 0
+  },
+  'permit-api': {
+    id: 'permit-api', fullName: 'permit-api-8b2c',
+    namespace: 'municipal', cpu: 22, cpuLimit: 250,
+    memory: 128, memoryLimit: 256, pvc: null,
+    restarts: 0, lastRestart: null,
+    status: 'warning', x: 0, y: 0
+  },
+  'camera-analytics': {
+    id: 'camera-analytics', fullName: 'camera-analytics-7d9fb',
+    namespace: 'transit', cpu: 78, cpuLimit: 1000,
+    memory: 310, memoryLimit: 512, pvc: null,
+    restarts: 0, lastRestart: null,
+    status: 'healthy', x: 0, y: 0
+  },
+  'transit-scheduler': {
+    id: 'transit-scheduler', fullName: 'transit-scheduler-4e1a',
+    namespace: 'transit', cpu: 15, cpuLimit: 250,
+    memory: 90, memoryLimit: 256, pvc: null,
+    restarts: 0, lastRestart: null,
+    status: 'healthy', x: 0, y: 0
+  },
+  'postgres-primary': {
+    id: 'postgres-primary', fullName: 'postgres-primary-5c2b4',
+    namespace: 'infra', cpu: 45, cpuLimit: 1000,
+    memory: 680, memoryLimit: 1024, pvc: '20Gi',
+    restarts: 0, lastRestart: null,
+    status: 'healthy', x: 0, y: 0
+  },
+  'redis-cache': {
+    id: 'redis-cache', fullName: 'redis-cache-9f3d',
+    namespace: 'infra', cpu: 8, cpuLimit: 250,
+    memory: 64, memoryLimit: 128, pvc: null,
+    restarts: 0, lastRestart: null,
+    status: 'healthy', x: 0, y: 0
+  }
+};
+
+const EDGES = [
+  { source: 'billing-service', target: 'postgres-primary', rtt: 340, status: 'critical' },
+  { source: 'permit-api', target: 'billing-service', rtt: 180, status: 'degraded' },
+  { source: 'permit-api', target: 'postgres-primary', rtt: 12, status: 'normal' },
+  { source: 'camera-analytics', target: 'redis-cache', rtt: 3, status: 'normal' },
+  { source: 'transit-scheduler', target: 'redis-cache', rtt: 2, status: 'normal' },
+  { source: 'transit-scheduler', target: 'camera-analytics', rtt: 5, status: 'normal' },
+];
+
+const NS_COLORS = {
+  transit: '#3b82f6',
+  municipal: '#ef4444',
+  infra: '#6b7fa3'
+};
+
+const AGENTS = [
+  { id: 'cpu', name: 'CPU Analyst', status: 'alert', focus: 'camera-analytics-7d9fb',
+    lastAction: 'Throttle threshold crossed — camera-analytics', confidence: 78,
+    icon: 'cpu' },
+  { id: 'memory', name: 'Memory Analyst', status: 'alert', focus: 'billing-service-3a1f',
+    lastAction: 'Baseline anomaly detected — billing-service', confidence: 91,
+    icon: 'memory' },
+  { id: 'storage', name: 'Storage Analyst', status: 'active', focus: 'postgres-primary-5c2b4',
+    lastAction: 'PVC usage nominal — postgres-primary', confidence: 95,
+    icon: 'storage' },
+  { id: 'log', name: 'Log Analyst', status: 'active', focus: 'billing-service-3a1f',
+    lastAction: 'FAISS match: 4 logs, similarity >0.82', confidence: 87,
+    icon: 'log' },
+];
+
+const AGENT_BUS_MESSAGES = [
+  { time: '14:35:02', agent: 'memory', target: 'all',
+    text: '"billing-service RSS: 420MiB, slope: +0.75 MiB/min, R²=0.94\n OOM projected: T-18min. Escalating."' },
+  { time: '14:35:03', agent: 'log', target: 'memory',
+    text: '"FAISS match: 4 logs, highest similarity 0.97\n Confirmed: db connection pool not releasing handles."' },
+  { time: '14:35:04', agent: 'cpu', target: 'all',
+    text: '"billing-service CPU stable at 34%. Not CPU-bound.\n Memory leak confirmed as primary vector."' },
+  { time: '14:35:05', agent: 'causal', target: 'all',
+    text: '"SCM constructed. Backdoor adjustment complete.\n Root cause: billing-service (conf: 0.87)\n Downstream: permit-api (symptom, not cause)"' },
+  { time: '14:35:14', agent: 'memory', target: 'all',
+    text: '"RSS delta: +12MiB in last 60s. Growth accelerating.\n Heap fragmentation index: 0.73"' },
+  { time: '14:35:22', agent: 'cpu', target: 'memory',
+    text: '"camera-analytics CPU: 78% of 1000m. Throttle events: 14/min.\n Correlating with billing-service — no causal link found."' },
+  { time: '14:35:31', agent: 'log', target: 'all',
+    text: '"New log match (similarity: 0.93):\n 14:35:28 ERROR billing.service — tx_9941 timeout after 30s\n Pattern consistent with connection pool exhaustion."' },
+  { time: '14:35:40', agent: 'causal', target: 'all',
+    text: '"Updating SCM edges. permit-api latency: confirmed downstream.\n P(billing→permit | do) = 0.91. Confound check: PASSED."' },
+  { time: '14:35:48', agent: 'storage', target: 'all',
+    text: '"postgres-primary PVC: 8.2Gi/20Gi (41%). Write latency nominal.\n WAL segments stable. No storage-layer contribution to incident."' },
+  { time: '14:35:57', agent: 'memory', target: 'causal',
+    text: '"GC pause duration increasing: avg 45ms → 120ms over 10min.\n Confirming memory pressure is primary failure mode."' },
+  { time: '14:36:05', agent: 'log', target: 'all',
+    text: '"Pattern analysis: 23 unreleased DB handles in last 42min.\n Handle leak rate: 0.55/min. Matches BillingController flow."' },
+  { time: '14:36:14', agent: 'causal', target: 'all',
+    text: '"Final verdict: billing-service (ROOT CAUSE, p=0.87)\n Action: rollout restart + code fix at BillingController.java:L312"' },
+];
+
+const TICKER_ITEMS = [
+  { time: '14:35:02', text: 'memory.agent → billing-service: OOM trajectory confirmed (91%)', type: 'critical' },
+  { time: '14:34:44', text: 'cpu.agent → camera-analytics: throttle threshold crossed (78%)', type: 'warning' },
+  { time: '14:33:11', text: 'ebpf → permit-api→billing: RTT spike 340ms', type: 'warning' },
+  { time: '14:31:05', text: 'causal.engine → root cause isolated: billing-service', type: 'critical' },
+  { time: '14:30:22', text: 'storage.agent → postgres-primary: PVC nominal (41%)', type: 'info' },
+  { time: '14:29:44', text: 'log.agent → FAISS: 4 semantic matches found (threshold 0.82)', type: 'info' },
+  { time: '14:28:11', text: 'memory.agent → baseline violation: billing-service RSS +2σ', type: 'warning' },
+  { time: '14:26:55', text: 'ebpf → transit-scheduler→redis-cache: RTT 2ms (nominal)', type: 'info' },
+];
+
+const CHAOS_EXPERIMENTS = [
+  { id: 'mem', name: 'memStress', type: 'STRESS', typeCls: 'stress',
+    target: 'billing-service', namespace: 'municipal',
+    metric: 'container_memory_rss',
+    desc: 'Injects linear memory pressure to validate OOM prediction',
+    expected: 'Agent should detect and alert BEFORE OOM kill threshold',
+    aiResponse: 'Pre-OOM' },
+  { id: 'cpu', name: 'cpu-burn', type: 'NETWORK', typeCls: 'network',
+    target: 'camera-analytics', namespace: 'transit',
+    metric: 'cpu_throttled_time',
+    desc: 'Burns CPU to test noisy-neighbor detection isolation',
+    expected: 'Agent should identify as noisy-neighbor, not root cause',
+    aiResponse: 'Noisy-nbr' },
+  { id: 'disk', name: 'disk-write-burn', type: 'DISK', typeCls: 'disk',
+    target: 'postgres-primary', namespace: 'infra',
+    metric: 'disk_write_latency',
+    desc: 'Saturates disk I/O to validate PVC alerting pipeline',
+    expected: 'Storage agent should fire PVC alert within 30s',
+    aiResponse: 'PVC alert' },
+];
+
+const CHAOS_LOG_TEMPLATES = {
+  mem: [
+    { delay: 0, cls: 'chaos-mesh', text: '[chaos-mesh] Injecting memStress into billing-service-3a1f (municipal)' },
+    { delay: 400, cls: 'chaos-mesh', text: '[chaos-mesh] Stress type: linear-ramp | target: 480MiB | rate: 10MiB/s' },
+    { delay: 1200, cls: 'chaos-mesh', text: '[chaos-mesh] RSS climbing: 420 → 445 → 462 MiB' },
+    { delay: 2000, cls: 'agent-line', text: '[memory.agent] Anomaly detected: RSS slope deviation +3.2σ from baseline' },
+    { delay: 2600, cls: 'agent-line', text: '[memory.agent] OOM trajectory: T-4min at current rate (confidence: 94%)' },
+    { delay: 3200, cls: 'alert-line', text: '[ALERT] memory.agent → billing-service: PRE-OOM WARNING fired' },
+    { delay: 3800, cls: 'agent-line', text: '[causal.engine] Validating: memory pressure is injection-sourced, not organic' },
+    { delay: 4400, cls: 'pass-line', text: '[✓ PASS] memStress — Agent detected fault 3min 42s before projected OOM' },
+  ],
+  cpu: [
+    { delay: 0, cls: 'chaos-mesh', text: '[chaos-mesh] Injecting cpu-burn into camera-analytics-7d9fb (transit)' },
+    { delay: 400, cls: 'chaos-mesh', text: '[chaos-mesh] Burn type: full-core | duration: 30s | limit: 1000m' },
+    { delay: 1200, cls: 'chaos-mesh', text: '[chaos-mesh] CPU utilization: 78% → 92% → 98%' },
+    { delay: 2000, cls: 'agent-line', text: '[cpu.agent] Throttle events spiking: 14/min → 340/min' },
+    { delay: 2600, cls: 'agent-line', text: '[cpu.agent] Classification: NOISY NEIGHBOR — no downstream impact detected' },
+    { delay: 3200, cls: 'agent-line', text: '[causal.engine] Correlation check: camera-analytics CPU ⊥ billing-service memory' },
+    { delay: 3800, cls: 'alert-line', text: '[ALERT] cpu.agent → camera-analytics: Noisy neighbor isolated (no escalation)' },
+    { delay: 4400, cls: 'pass-line', text: '[✓ PASS] cpu-burn — Agent correctly classified as noisy-neighbor, not root cause' },
+  ],
+  disk: [
+    { delay: 0, cls: 'chaos-mesh', text: '[chaos-mesh] Injecting disk-write-burn into postgres-primary-5c2b4 (infra)' },
+    { delay: 400, cls: 'chaos-mesh', text: '[chaos-mesh] I/O type: sequential-write | target: /var/lib/postgresql | rate: 500MB/s' },
+    { delay: 1200, cls: 'chaos-mesh', text: '[chaos-mesh] Write latency: 2ms → 45ms → 120ms' },
+    { delay: 2000, cls: 'agent-line', text: '[storage.agent] Disk write latency anomaly: 120ms (baseline: 2ms, +60σ)' },
+    { delay: 2600, cls: 'agent-line', text: '[storage.agent] PVC utilization spike: write throughput exceeds provisioned IOPS' },
+    { delay: 3200, cls: 'alert-line', text: '[ALERT] storage.agent → postgres-primary: PVC WRITE SATURATION' },
+    { delay: 3800, cls: 'agent-line', text: '[causal.engine] Impact assessment: postgres query latency may increase' },
+    { delay: 4400, cls: 'pass-line', text: '[✓ PASS] disk-write-burn — Storage agent fired PVC alert in 22s' },
+  ],
+};
+
+/* ═══════════════════════════════════════════════════════════════
+   HELPER FUNCTIONS
+   ═══════════════════════════════════════════════════════════════ */
+function getTimeStr() {
+  const n = new Date();
+  return `${String(n.getHours()).padStart(2,'0')}:${String(n.getMinutes()).padStart(2,'0')}:${String(n.getSeconds()).padStart(2,'0')}`;
+}
+
+function formatCountdown(totalSeconds) {
+  const m = Math.floor(totalSeconds / 60);
+  const s = totalSeconds % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function hexPoints(cx, cy, r) {
+  const pts = [];
+  for (let i = 0; i < 6; i++) {
+    const angle = (Math.PI / 3) * i - Math.PI / 6;
+    pts.push(`${cx + r * Math.cos(angle)},${cy + r * Math.sin(angle)}`);
+  }
+  return pts.join(' ');
+}
+
+function clearViewTimers() {
+  Object.keys(TIMERS).forEach(k => {
+    if (k.startsWith('view_')) {
+      clearInterval(TIMERS[k]);
+      clearTimeout(TIMERS[k]);
+      delete TIMERS[k];
+    }
+  });
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   NAVIGATION
+   ═══════════════════════════════════════════════════════════════ */
+function navigate(view) {
+  if (STATE.currentView === view) return;
+  clearViewTimers();
+  STATE.currentView = view;
+  STATE.contextPanelOpen = false;
+  document.getElementById('contextPanel').classList.remove('open');
+
+  document.querySelectorAll('.nav-icon[data-view]').forEach(el => {
+    el.classList.toggle('active', el.dataset.view === view);
+  });
+
+  renderMain();
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   RENDER MAIN
+   ═══════════════════════════════════════════════════════════════ */
+function renderMain() {
+  const canvas = document.getElementById('mainCanvas');
+  canvas.innerHTML = '';
+  canvas.scrollTop = 0;
+
+  switch(STATE.currentView) {
+    case 'overview': renderOverview(canvas); break;
+    case 'topology': renderTopology(canvas); break;
+    case 'diagnostics': renderDiagnostics(canvas); break;
+    case 'agents': renderAgents(canvas); break;
+    case 'chaos': renderChaosLab(canvas); break;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   SCREEN 1 — OVERVIEW
+   ═══════════════════════════════════════════════════════════════ */
+function renderOverview(container) {
+  container.innerHTML = `
+    <div class="overview-grid">
+      <div class="overview-cell">
+        <div class="cell-title">Cluster Health</div>
+        <div class="gauge-container" id="gaugeContainer"></div>
+      </div>
+      <div class="overview-cell">
+        <div class="cell-title">Agent Status</div>
+        <div class="agent-grid" id="agentGridOverview"></div>
+      </div>
+      <div class="overview-cell">
+        <div class="cell-title">Active Anomaly</div>
+        <div class="anomaly-card-main">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+            <span class="anomaly-pod-name">billing-service-3a1f</span>
+            <span class="pill pill-ns-municipal">municipal</span>
+          </div>
+          <div class="anomaly-big-stat" id="oomDisplay">OOM in ~${formatCountdown(STATE.oomCountdown)}</div>
+          <div class="anomaly-sub">RSS growing at 45 MiB/hr · R² = 0.94</div>
+          <div class="anomaly-cta">
+            <button class="btn btn-primary" onclick="navigate('diagnostics')">Investigate →</button>
+          </div>
+        </div>
+      </div>
+      <div class="overview-cell">
+        <div class="cell-title">Causal Chain</div>
+        <div class="mini-causal" id="miniCausal"></div>
+      </div>
+    </div>
+    <div class="event-ticker-container">
+      <div class="event-ticker-track" id="eventTicker"></div>
+    </div>
+  `;
+
+  renderStressGauge();
+  renderAgentGridOverview();
+  renderMiniCausalChain();
+  renderEventTicker();
+}
+
+function renderStressGauge() {
+  const container = document.getElementById('gaugeContainer');
+  const val = STATE.clusterStressIndex;
+  const angleRange = Math.PI;
+  const startAngle = -Math.PI;
+  const endAngle = 0;
+  const valAngle = startAngle + (val / 100) * angleRange;
+
+  const svg = `
+    <svg class="gauge-svg" viewBox="0 0 260 160">
+      <defs>
+        <linearGradient id="gaugeGrad" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#00e676"/>
+          <stop offset="40%" stop-color="#00e676"/>
+          <stop offset="60%" stop-color="#ffb800"/>
+          <stop offset="80%" stop-color="#ff3b3b"/>
+          <stop offset="100%" stop-color="#ff3b3b"/>
+        </linearGradient>
+      </defs>
+      <!-- Background arc -->
+      <path d="${describeArc(130, 130, 100, -180, 0)}" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="12" stroke-linecap="round"/>
+      <!-- Value arc -->
+      <path d="${describeArc(130, 130, 100, -180, -180 + (val/100)*180)}" fill="none" stroke="url(#gaugeGrad)" stroke-width="12" stroke-linecap="round"/>
+      <!-- Needle -->
+      <g id="gaugeNeedle" transform="rotate(${-180 + (val/100)*180}, 130, 130)">
+        <line x1="130" y1="130" x2="130" y2="40" stroke="var(--text-primary)" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="130" cy="130" r="6" fill="var(--surface-3)" stroke="var(--text-primary)" stroke-width="2"/>
+      </g>
+      <!-- Value text -->
+      <text x="130" y="115" text-anchor="middle" fill="var(--text-primary)" font-family="var(--font-mono)" font-size="32" font-weight="700">${val}</text>
+      <text x="130" y="135" text-anchor="middle" fill="var(--text-secondary)" font-family="var(--font-ui)" font-size="10" letter-spacing="1">CLUSTER STRESS INDEX</text>
+    </svg>
+    <div class="gauge-stats">
+      <div class="gauge-stat"><div class="gauge-stat-value">6</div><div class="gauge-stat-label">Pods</div></div>
+      <div class="gauge-stat"><div class="gauge-stat-value">3</div><div class="gauge-stat-label">Namespaces</div></div>
+      <div class="gauge-stat"><div class="gauge-stat-value text-danger">1</div><div class="gauge-stat-label">Critical</div></div>
+    </div>
+  `;
+  container.innerHTML = svg;
+}
+
+function describeArc(cx, cy, r, startDeg, endDeg) {
+  const startRad = (startDeg * Math.PI) / 180;
+  const endRad = (endDeg * Math.PI) / 180;
+  const x1 = cx + r * Math.cos(startRad);
+  const y1 = cy + r * Math.sin(startRad);
+  const x2 = cx + r * Math.cos(endRad);
+  const y2 = cy + r * Math.sin(endRad);
+  const largeArc = endDeg - startDeg > 180 ? 1 : 0;
+  return `M ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2}`;
+}
+
+function renderAgentGridOverview() {
+  const grid = document.getElementById('agentGridOverview');
+  grid.innerHTML = AGENTS.map(a => `
+    <div class="agent-card-mini">
+      <div class="agent-card-header">
+        <div class="agent-card-name">
+          ${getAgentIcon(a.icon)}
+          ${a.name}
+        </div>
+        <span class="agent-status ${a.status}">${a.status.toUpperCase()}</span>
+      </div>
+      <div class="agent-last-action">${a.lastAction}</div>
+      <div class="agent-confidence">${a.confidence}%</div>
+    </div>
+  `).join('');
+}
+
+function getAgentIcon(type) {
+  switch(type) {
+    case 'cpu': return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="4" width="16" height="16" rx="2"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="15" x2="23" y2="15"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="15" x2="4" y2="15"/></svg>';
+    case 'memory': return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="6" width="20" height="12" rx="2"/><line x1="6" y1="10" x2="6" y2="14"/><line x1="10" y1="10" x2="10" y2="14"/><line x1="14" y1="10" x2="14" y2="14"/><line x1="18" y1="10" x2="18" y2="14"/></svg>';
+    case 'storage': return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>';
+    case 'log': return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>';
+    default: return '';
+  }
+}
+
+function renderMiniCausalChain() {
+  const container = document.getElementById('miniCausal');
+  container.innerHTML = `
+    <svg viewBox="0 0 300 220" fill="none">
+      <!-- billing-service node (ROOT CAUSE) -->
+      <g transform="translate(150, 35)">
+        <polygon points="${hexPoints(0, 0, 28)}" fill="rgba(239,68,68,0.15)" stroke="#ef4444" stroke-width="1.5" style="animation: node-pulse 2s infinite"/>
+        <text x="0" y="-2" text-anchor="middle" fill="var(--text-primary)" font-family="var(--font-mono)" font-size="8" font-weight="600">billing</text>
+        <text x="0" y="8" text-anchor="middle" fill="var(--text-primary)" font-family="var(--font-mono)" font-size="8" font-weight="600">service</text>
+      </g>
+      <text x="228" y="38" fill="#ef4444" font-family="var(--font-mono)" font-size="9" font-weight="600">ROOT CAUSE</text>
+
+      <!-- Arrow 1 -->
+      <line x1="150" y1="63" x2="150" y2="87" stroke="rgba(255,255,255,0.3)" stroke-width="1.5" marker-end="url(#arrowW)"/>
+      <text x="170" y="78" fill="var(--text-tertiary)" font-family="var(--font-mono)" font-size="7">unreleased db conn</text>
+
+      <!-- postgres-primary node (VECTOR) -->
+      <g transform="translate(150, 115)">
+        <polygon points="${hexPoints(0, 0, 28)}" fill="rgba(255,184,0,0.15)" stroke="#ffb800" stroke-width="1.5"/>
+        <text x="0" y="-2" text-anchor="middle" fill="var(--text-primary)" font-family="var(--font-mono)" font-size="8" font-weight="600">postgres</text>
+        <text x="0" y="8" text-anchor="middle" fill="var(--text-primary)" font-family="var(--font-mono)" font-size="8" font-weight="600">primary</text>
+      </g>
+      <text x="228" y="118" fill="#ffb800" font-family="var(--font-mono)" font-size="9" font-weight="600">VECTOR</text>
+
+      <!-- Arrow 2 -->
+      <line x1="150" y1="143" x2="150" y2="167" stroke="rgba(255,255,255,0.3)" stroke-width="1.5" marker-end="url(#arrowW)"/>
+      <text x="170" y="158" fill="var(--text-tertiary)" font-family="var(--font-mono)" font-size="7">pool exhaustion</text>
+
+      <!-- permit-api node (SYMPTOM) -->
+      <g transform="translate(150, 195)">
+        <polygon points="${hexPoints(0, 0, 28)}" fill="rgba(255,184,0,0.1)" stroke="rgba(255,184,0,0.5)" stroke-width="1.5"/>
+        <text x="0" y="-2" text-anchor="middle" fill="var(--text-primary)" font-family="var(--font-mono)" font-size="8" font-weight="600">permit</text>
+        <text x="0" y="8" text-anchor="middle" fill="var(--text-primary)" font-family="var(--font-mono)" font-size="8" font-weight="600">api</text>
+      </g>
+      <text x="228" y="198" fill="var(--text-tertiary)" font-family="var(--font-mono)" font-size="9">SYMPTOM</text>
+
+      <!-- Arrow markers -->
+      <defs>
+        <marker id="arrowW" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="rgba(255,255,255,0.3)"/>
+        </marker>
+      </defs>
+    </svg>
+  `;
+}
+
+function renderEventTicker() {
+  const ticker = document.getElementById('eventTicker');
+  const items = TICKER_ITEMS.map(t =>
+    `<span class="ticker-item ${t.type}"><span class="ticker-time">[${t.time}]</span> ${t.text}</span><span class="ticker-sep">·</span>`
+  ).join('');
+  ticker.innerHTML = items + items; // duplicate for seamless loop
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   SCREEN 2 — TOPOLOGY
+   ═══════════════════════════════════════════════════════════════ */
+function renderTopology(container) {
+  container.style.padding = '16px';
+  container.innerHTML = `
+    <div class="topology-container">
+      <div class="topo-controls">
+        <select class="topo-control-select"><option>All namespaces</option><option>transit</option><option>municipal</option><option>infra</option></select>
+        <select class="topo-control-select"><option>All connections</option><option>Degraded only</option><option>Critical only</option></select>
+        <select class="topo-control-select"><option>Force layout</option><option>Hierarchical</option><option>Circular</option></select>
+        <span class="topo-sync" id="topoSync">Last eBPF sync: 2s ago</span>
+      </div>
+      <div class="topo-canvas" id="topoCanvas"></div>
+      <div class="topo-tooltip" id="topoTooltip"></div>
+    </div>
+  `;
+
+  drawTopologyGraph();
+}
+
+function drawTopologyGraph() {
+  const canvas = document.getElementById('topoCanvas');
+  const rect = canvas.getBoundingClientRect();
+  const w = rect.width || 900;
+  const h = rect.height || 500;
+
+  const svg = d3.select('#topoCanvas').append('svg')
+    .attr('width', w).attr('height', h);
+
+  // Defs for arrow markers
+  const defs = svg.append('defs');
+  ['normal','degraded','critical'].forEach(status => {
+    const color = status === 'critical' ? '#ff3b3b' : status === 'degraded' ? '#ffb800' : 'rgba(255,255,255,0.12)';
+    defs.append('marker')
+      .attr('id', `arrow-${status}`)
+      .attr('viewBox', '0 0 10 10').attr('refX', 28).attr('refY', 5)
+      .attr('markerWidth', 6).attr('markerHeight', 6)
+      .attr('orient', 'auto-start-reverse')
+      .append('path').attr('d', 'M 0 0 L 10 5 L 0 10 z').attr('fill', color);
+  });
+
+  // Position nodes
+  const nodePositions = {
+    'billing-service': { x: w * 0.35, y: h * 0.3 },
+    'postgres-primary': { x: w * 0.55, y: h * 0.55 },
+    'permit-api': { x: w * 0.2, y: h * 0.6 },
+    'camera-analytics': { x: w * 0.75, y: h * 0.3 },
+    'transit-scheduler': { x: w * 0.65, y: h * 0.75 },
+    'redis-cache': { x: w * 0.8, y: h * 0.6 },
+  };
+
+  const podList = Object.values(PODS);
+  podList.forEach(p => {
+    const pos = nodePositions[p.id];
+    p.x = pos.x; p.y = pos.y;
+  });
+
+  // Draw edges
+  const edgeGroup = svg.append('g');
+  EDGES.forEach((e, i) => {
+    const src = PODS[e.source];
+    const tgt = PODS[e.target];
+    const color = e.status === 'critical' ? '#ff3b3b' : e.status === 'degraded' ? '#ffb800' : 'rgba(255,255,255,0.12)';
+    const sw = e.status === 'critical' ? 2.5 : e.status === 'degraded' ? 1.8 : 1;
+
+    const line = edgeGroup.append('line')
+      .attr('x1', src.x).attr('y1', src.y)
+      .attr('x2', tgt.x).attr('y2', tgt.y)
+      .attr('stroke', color).attr('stroke-width', sw)
+      .attr('marker-end', `url(#arrow-${e.status})`);
+
+    // Draw-in animation
+    const len = Math.sqrt((tgt.x-src.x)**2 + (tgt.y-src.y)**2);
+    line.attr('stroke-dasharray', len)
+      .attr('stroke-dashoffset', len)
+      .transition().duration(600).delay(i * 100)
+      .attr('stroke-dashoffset', 0);
+
+    // RTT label for degraded/critical
+    if (e.status !== 'normal') {
+      const mx = (src.x + tgt.x) / 2;
+      const my = (src.y + tgt.y) / 2;
+      edgeGroup.append('text')
+        .attr('x', mx).attr('y', my - 8)
+        .attr('class', 'edge-label')
+        .attr('text-anchor', 'middle')
+        .attr('fill', color)
+        .text(`${e.rtt}ms`)
+        .attr('opacity', 0)
+        .transition().delay(600 + i * 100).duration(280)
+        .attr('opacity', 1);
+    }
+  });
+
+  // Draw nodes
+  const nodeGroup = svg.append('g');
+  podList.forEach((p, i) => {
+    const nsColor = NS_COLORS[p.namespace];
+    const hexR = 20 + (p.memory / p.memoryLimit) * 18;
+    const g = nodeGroup.append('g')
+      .attr('class', 'hex-node')
+      .attr('transform', `translate(${p.x}, ${p.y})`)
+      .attr('opacity', 0);
+
+    // Hex shape
+    const hex = g.append('polygon')
+      .attr('points', hexPoints(0, 0, hexR))
+      .attr('fill', `${nsColor}20`)
+      .attr('stroke', nsColor)
+      .attr('stroke-width', 1.5)
+      .attr('class', 'hex-shape');
+
+    if (p.status === 'critical') {
+      hex.style('animation', 'node-pulse 2s infinite');
+    }
+
+    // Label
+    const shortName = p.id.split('-');
+    g.append('text')
+      .attr('class', 'hex-label')
+      .attr('y', shortName.length > 1 ? -4 : 0)
+      .text(shortName[0]);
+    if (shortName.length > 1) {
+      g.append('text')
+        .attr('class', 'hex-label')
+        .attr('y', 8)
+        .text(shortName.slice(1).join('-'));
+    }
+
+    // Micro bars (CPU + Memory)
+    const barW = hexR * 1.2;
+    g.append('rect').attr('x', -barW/2).attr('y', hexR + 4)
+      .attr('width', barW).attr('height', 2).attr('rx', 1)
+      .attr('fill', 'rgba(255,255,255,0.06)');
+    g.append('rect').attr('x', -barW/2).attr('y', hexR + 4)
+      .attr('width', barW * (p.cpu / (p.cpuLimit / 10))).attr('height', 2).attr('rx', 1)
+      .attr('fill', nsColor).attr('opacity', 0.6);
+    g.append('rect').attr('x', -barW/2).attr('y', hexR + 8)
+      .attr('width', barW).attr('height', 2).attr('rx', 1)
+      .attr('fill', 'rgba(255,255,255,0.06)');
+    g.append('rect').attr('x', -barW/2).attr('y', hexR + 8)
+      .attr('width', barW * (p.memory / p.memoryLimit)).attr('height', 2).attr('rx', 1)
+      .attr('fill', (p.memory / p.memoryLimit) > 0.8 ? '#ff3b3b' : nsColor).attr('opacity', 0.6);
+
+    // Fade in
+    g.transition().delay(i * 80).duration(280).attr('opacity', 1);
+
+    // Hover tooltip
+    g.on('mouseover', function(event) {
+      showTopoTooltip(event, p);
+    }).on('mousemove', function(event) {
+      moveTopoTooltip(event);
+    }).on('mouseout', function() {
+      hideTopoTooltip();
+    }).on('click', function() {
+      openContextPanel(p);
+    });
+  });
+}
+
+function showTopoTooltip(event, pod) {
+  const tt = document.getElementById('topoTooltip');
+  const memPct = Math.round((pod.memory / pod.memoryLimit) * 100);
+  const memBarColor = memPct > 80 ? 'var(--danger)' : memPct > 60 ? 'var(--warning)' : 'var(--success)';
+  tt.innerHTML = `
+    <div class="tooltip-header">
+      <span class="tooltip-pod-name">${pod.fullName}</span>
+      <span class="pill pill-ns-${pod.namespace}">${pod.namespace}</span>
+    </div>
+    <div class="tooltip-row"><span>CPU:</span><span class="tooltip-row-value">${pod.cpu}% of ${pod.cpuLimit}m limit</span></div>
+    <div class="tooltip-row">
+      <span>Memory:</span>
+      <span class="tooltip-meter">
+        <span class="tooltip-row-value">${pod.memory} / ${pod.memoryLimit} MiB</span>
+        <span class="tooltip-meter-bar"><span class="tooltip-meter-fill" style="width:${memPct}%;background:${memBarColor}"></span></span>
+        <span class="tooltip-row-value">${memPct}%</span>
+      </span>
+    </div>
+    <div class="tooltip-row"><span>PVC:</span><span class="tooltip-row-value">${pod.pvc || '—'}</span></div>
+    <div class="tooltip-row"><span>Restarts:</span><span class="tooltip-row-value">${pod.restarts}${pod.lastRestart ? ` (last: ${pod.lastRestart})` : ''}</span></div>
+    <div class="tooltip-action"><a onclick="navigate('diagnostics')">View Diagnostics →</a></div>
+  `;
+  tt.classList.add('show');
+  moveTopoTooltip(event);
+}
+
+function moveTopoTooltip(event) {
+  const tt = document.getElementById('topoTooltip');
+  const container = document.querySelector('.topology-container');
+  const cr = container.getBoundingClientRect();
+  tt.style.left = (event.clientX - cr.left + 15) + 'px';
+  tt.style.top = (event.clientY - cr.top + 15) + 'px';
+}
+
+function hideTopoTooltip() {
+  document.getElementById('topoTooltip').classList.remove('show');
+}
+
+function openContextPanel(pod) {
+  STATE.selectedPod = pod.id;
+  STATE.contextPanelOpen = true;
+  const panel = document.getElementById('contextPanel');
+  const inner = document.getElementById('contextPanelInner');
+  panel.classList.add('open');
+
+  const p = PODS[pod.id];
+  const memPct = Math.round((p.memory / p.memoryLimit) * 100);
+
+  inner.innerHTML = `
+    <button class="context-close" onclick="closeContextPanel()">✕</button>
+    <div style="clear:both;padding-top:8px">
+      <div style="font-family:var(--font-mono);font-size:14px;font-weight:600;margin-bottom:4px">${p.fullName}</div>
+      <span class="pill pill-ns-${p.namespace}" style="margin-bottom:16px;display:inline-block">${p.namespace}</span>
+
+      <div style="margin-top:16px">
+        <div class="cell-title">Top Anomaly</div>
+        <div style="font-family:var(--font-mono);font-size:12px;color:var(--danger);margin-bottom:4px">Memory leak detected</div>
+        <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-secondary)">RSS: ${p.memory}/${p.memoryLimit} MiB (${memPct}%)</div>
+        <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-secondary);margin-bottom:12px">OOM in ~${formatCountdown(STATE.oomCountdown)}</div>
+      </div>
+
+      <div style="margin-top:8px">
+        <div class="cell-title">Agent Confidence</div>
+        <div style="display:flex;gap:8px;margin-bottom:16px">
+          <span class="pill pill-danger">memory 91%</span>
+          <span class="pill pill-cyan">causal 87%</span>
+        </div>
+      </div>
+
+      <div style="margin-top:8px">
+        <div class="cell-title">RSS (30 min)</div>
+        <svg viewBox="0 0 240 60" style="width:100%">
+          <polyline points="${generateSparkline(240, 60, 30)}" fill="none" stroke="var(--danger)" stroke-width="1.5"/>
+          <line x1="0" y1="15" x2="240" y2="15" stroke="rgba(255,255,255,0.06)" stroke-dasharray="4"/>
+        </svg>
+      </div>
+
+      <button class="btn btn-primary" style="width:100%;margin-top:16px;justify-content:center" onclick="navigate('diagnostics')">Full Report →</button>
+    </div>
+  `;
+}
+
+function generateSparkline(w, h, points) {
+  const pts = [];
+  const padding = 5;
+  for (let i = 0; i < points; i++) {
+    const x = padding + (i / (points - 1)) * (w - 2 * padding);
+    // Simulate rising RSS with some noise
+    const base = 280 + (i / points) * 140;
+    const noise = Math.sin(i * 0.8) * 8 + Math.random() * 5;
+    const val = base + noise;
+    const y = h - padding - ((val - 250) / 200) * (h - 2 * padding);
+    pts.push(`${x},${Math.max(padding, Math.min(h - padding, y))}`);
+  }
+  return pts.join(' ');
+}
+
+function closeContextPanel() {
+  STATE.contextPanelOpen = false;
+  STATE.selectedPod = null;
+  document.getElementById('contextPanel').classList.remove('open');
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   SCREEN 3 — DIAGNOSTICS
+   ═══════════════════════════════════════════════════════════════ */
+function renderDiagnostics(container) {
+  container.innerHTML = `
+    <div class="breadcrumb">
+      <span onclick="navigate('topology')">Topology</span>
+      <span class="bc-sep">/</span>
+      <span>municipal</span>
+      <span class="bc-sep">/</span>
+      <span class="bc-current">billing-service-3a1f</span>
+    </div>
+    <div class="diag-layout">
+      <div class="diag-left">
+        <!-- Incident Header -->
+        <div class="incident-header">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start">
+            <div class="incident-badge">
+              <span class="dot"></span>
+              <span class="incident-badge-text">Critical Incident</span>
+            </div>
+            <div class="export-container">
+              <span class="incident-id" style="cursor:pointer" onclick="toggleExport()">#INC-2024 ▾</span>
+              <div class="export-dropdown" id="exportDropdown">
+                <div class="export-option">Export PDF Report</div>
+                <div class="export-option">Copy Incident ID</div>
+                <div class="export-option">Send to PagerDuty</div>
+              </div>
+            </div>
+          </div>
+          <div class="incident-pod">billing-service-3a1f</div>
+          <div class="incident-meta">municipal namespace · K3s node · detected 14:18</div>
+          <div class="incident-oom">
+            <span>Memory leak · OOM in </span>
+            <span id="diagOomCountdown">${formatCountdown(STATE.oomCountdown)}</span>
+          </div>
+          <div class="incident-confidence">Causal confidence: 87%</div>
+        </div>
+
+        <!-- NLP Report -->
+        <div class="nlp-report">
+          <div class="nlp-section">
+            <div class="nlp-section-title">WHAT HAPPENED</div>
+            <div class="nlp-divider"></div>
+            <div class="nlp-text">The <span class="highlight">billing-service</span> pod has been accumulating memory continuously
+for 42 minutes. RSS growth rate: <span class="highlight">45 MiB/hr</span>, R² = 0.94 (confirmed
+linear leak). Memory limit: 512 MiB. Current: <span class="highlight">420 MiB</span>.
+Projected OOM kill: <span class="highlight">T-${formatCountdown(STATE.oomCountdown)}</span>.</div>
+          </div>
+          <div class="nlp-section">
+            <div class="nlp-section-title root-cause">ROOT CAUSE  ·  Causal confidence 87%</div>
+            <div class="nlp-divider"></div>
+            <div class="nlp-text">Origin node: <span class="highlight">billing-service</span> (X)
+Vector:      <span class="highlight">postgres-primary</span> connection pool (not released)
+Evidence:    23 unreleased handles · 30s timeout not triggering
+
+The permit-api latency spike (+340ms) is a <span class="highlight">DOWNSTREAM SYMPTOM</span>,
+not a cause. Causal adjustment score: 0.02 (confound eliminated).
+
+No deployment event in the last 2 hours preceded this failure.</div>
+          </div>
+          <div class="nlp-section">
+            <div class="nlp-section-title action">RECOMMENDED ACTION</div>
+            <div class="nlp-divider"></div>
+            <div class="nlp-text"><span class="cmd">→  kubectl rollout restart deployment/billing-service -n municipal</span><span class="cmd">→  Review BillingController.java:L312 — finally block missing close()</span><span class="cmd">→  Set db.pool.timeout=10s (currently 30s — too slow to surface leaks)</span></div>
+          </div>
+        </div>
+
+        <!-- Anomaly Timeline Chart -->
+        <div class="anomaly-chart">
+          <div class="cell-title">Anomaly Timeline — RSS (MiB)</div>
+          <div id="anomalyChartSvg"></div>
+        </div>
+      </div>
+
+      <div class="diag-right">
+        <!-- Causal Graph -->
+        <div class="causal-graph">
+          <div class="cell-title">Causal Chain — Structural Causal Model</div>
+          <div id="causalGraphSvg"></div>
+          <div class="causal-formula">P(Y | do(X=x)) = 0.87</div>
+        </div>
+
+        <!-- FAISS Logs -->
+        <div class="faiss-logs">
+          <div class="faiss-header">FAISS SEMANTIC LOG SEARCH</div>
+          <div class="faiss-meta">4 matches · similarity threshold 0.82 · window: last 60min</div>
+          <div class="faiss-divider"></div>
+
+          <div class="faiss-entry">
+            <div class="faiss-entry-header">
+              <span class="faiss-timestamp">14:18:32</span>
+              <span class="faiss-level error">ERROR</span>
+              <span class="faiss-source">database.pool</span>
+            </div>
+            <div class="faiss-message">Connection was not returned to pool after 30s (handle #4421)</div>
+            <div class="faiss-similarity">similarity: 0.97</div>
+          </div>
+
+          <div class="faiss-entry">
+            <div class="faiss-entry-header">
+              <span class="faiss-timestamp">14:21:05</span>
+              <span class="faiss-level warn">WARN</span>
+              <span class="faiss-source">billing.service</span>
+            </div>
+            <div class="faiss-message">Retry attempt 3/3 for tx_9938 — backing off 500ms</div>
+            <div class="faiss-similarity">similarity: 0.91</div>
+          </div>
+
+          <div class="faiss-entry">
+            <div class="faiss-entry-header">
+              <span class="faiss-timestamp">14:29:44</span>
+              <span class="faiss-level warn">WARN</span>
+              <span class="faiss-source">billing.service</span>
+            </div>
+            <div class="faiss-message">GC overhead approaching limit — heap at 87%</div>
+            <div class="faiss-similarity">similarity: 0.88</div>
+          </div>
+
+          <div class="faiss-entry">
+            <div class="faiss-entry-header">
+              <span class="faiss-timestamp">14:35:11</span>
+              <span class="faiss-level error">ERROR</span>
+              <span class="faiss-source">billing.service</span>
+            </div>
+            <div class="faiss-message">java.lang.OutOfMemoryError: Java heap space</div>
+            <div class="faiss-similarity">similarity: 0.84</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  renderAnomalyChart();
+  renderCausalGraph();
+}
+
+function renderAnomalyChart() {
+  const container = document.getElementById('anomalyChartSvg');
+  const w = container.parentElement.clientWidth - 40;
+  const h = 180;
+  const margin = { top: 20, right: 60, bottom: 30, left: 50 };
+  const iw = w - margin.left - margin.right;
+  const ih = h - margin.top - margin.bottom;
+
+  const svg = d3.select('#anomalyChartSvg').append('svg')
+    .attr('width', w).attr('height', h);
+
+  const g = svg.append('g').attr('transform', `translate(${margin.left},${margin.top})`);
+
+  // Generate data: 60 minutes of RSS data
+  const data = [];
+  const baselineData = [];
+  for (let i = 0; i <= 60; i++) {
+    const time = i;
+    let rss;
+    if (i < 18) {
+      // Normal range
+      rss = 280 + Math.sin(i * 0.3) * 15 + Math.random() * 10;
+    } else {
+      // Linear growth after anomaly
+      rss = 280 + (i - 18) * 3.3 + Math.sin(i * 0.5) * 5 + Math.random() * 3;
+    }
+    data.push({ time, rss: Math.min(rss, 430) });
+
+    // Baseline envelope (mean ± 2σ)
+    baselineData.push({
+      time,
+      upper: 310,
+      lower: 250,
+      mean: 280
+    });
+  }
+
+  const xScale = d3.scaleLinear().domain([0, 60]).range([0, iw]);
+  const yScale = d3.scaleLinear().domain([200, 520]).range([ih, 0]);
+
+  // X axis
+  g.append('g').attr('transform', `translate(0,${ih})`)
+    .call(d3.axisBottom(xScale).tickValues([0, 10, 18, 30, 40, 50, 60]).tickFormat(d => {
+      const baseH = 13;
+      const m = 36 + d;
+      return `${baseH + Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`;
+    }))
+    .selectAll('text').attr('fill', 'var(--text-tertiary)').attr('font-size', '9px').attr('font-family', 'var(--font-mono)');
+  g.selectAll('.domain').attr('stroke', 'var(--border)');
+  g.selectAll('.tick line').attr('stroke', 'var(--border)');
+
+  // Y axis
+  g.append('g')
+    .call(d3.axisLeft(yScale).ticks(5).tickFormat(d => `${d}`))
+    .selectAll('text').attr('fill', 'var(--text-tertiary)').attr('font-size', '9px').attr('font-family', 'var(--font-mono)');
+
+  // Baseline band
+  const area = d3.area()
+    .x(d => xScale(d.time))
+    .y0(d => yScale(d.lower))
+    .y1(d => yScale(d.upper));
+
+  g.append('path')
+    .datum(baselineData)
+    .attr('d', area)
+    .attr('fill', 'rgba(255,255,255,0.04)');
+
+  // Mean line
+  g.append('line')
+    .attr('x1', 0).attr('y1', yScale(280))
+    .attr('x2', iw).attr('y2', yScale(280))
+    .attr('stroke', 'rgba(255,255,255,0.08)').attr('stroke-dasharray', '4');
+
+  // RSS line
+  const line = d3.line().x(d => xScale(d.time)).y(d => yScale(d.rss)).curve(d3.curveMonotoneX);
+  const rssPath = g.append('path')
+    .datum(data)
+    .attr('d', line)
+    .attr('fill', 'none')
+    .attr('stroke', '#ff3b3b')
+    .attr('stroke-width', 2);
+
+  // Animate draw-in
+  const totalLen = rssPath.node().getTotalLength();
+  rssPath.attr('stroke-dasharray', totalLen)
+    .attr('stroke-dashoffset', totalLen)
+    .transition().duration(1200).ease(d3.easeLinear)
+    .attr('stroke-dashoffset', 0);
+
+  // WARN marker
+  g.append('circle').attr('cx', xScale(18)).attr('cy', yScale(data[18].rss))
+    .attr('r', 4).attr('fill', '#ffb800');
+  g.append('text').attr('x', xScale(18)).attr('y', yScale(data[18].rss) - 10)
+    .attr('text-anchor', 'middle').attr('fill', '#ffb800')
+    .attr('font-family', 'var(--font-mono)').attr('font-size', '8px').text('WARN');
+
+  // CRIT marker
+  const critIdx = 31;
+  g.append('circle').attr('cx', xScale(critIdx)).attr('cy', yScale(data[critIdx].rss))
+    .attr('r', 4).attr('fill', '#ff3b3b');
+  g.append('text').attr('x', xScale(critIdx)).attr('y', yScale(data[critIdx].rss) - 10)
+    .attr('text-anchor', 'middle').attr('fill', '#ff3b3b')
+    .attr('font-family', 'var(--font-mono)').attr('font-size', '8px').text('CRIT');
+
+  // NOW pulsing dot
+  const lastPt = data[data.length - 1];
+  g.append('circle').attr('cx', xScale(60)).attr('cy', yScale(lastPt.rss))
+    .attr('r', 5).attr('fill', '#ff3b3b')
+    .style('animation', 'pulse-anomaly 2s infinite');
+
+  // Projected OOM dotted line
+  const projectedData = [
+    { time: 60, rss: lastPt.rss },
+    { time: 78, rss: 512 }
+  ];
+  g.append('line')
+    .attr('x1', xScale(60)).attr('y1', yScale(lastPt.rss))
+    .attr('x2', iw + 30).attr('y2', yScale(512))
+    .attr('stroke', '#ff3b3b').attr('stroke-width', 1.5)
+    .attr('stroke-dasharray', '6,4').attr('opacity', 0.5);
+
+  // OOM vertical line
+  g.append('line')
+    .attr('x1', iw + 30).attr('y1', 0)
+    .attr('x2', iw + 30).attr('y2', ih)
+    .attr('stroke', '#ff3b3b').attr('stroke-dasharray', '4').attr('opacity', 0.3);
+  g.append('text').attr('x', iw + 30).attr('y', -5)
+    .attr('text-anchor', 'middle').attr('fill', '#ff3b3b').attr('opacity', 0.7)
+    .attr('font-family', 'var(--font-mono)').attr('font-size', '8px').text('Projected OOM');
+
+  // 512 MiB limit line
+  g.append('line')
+    .attr('x1', 0).attr('y1', yScale(512))
+    .attr('x2', iw + 40).attr('y2', yScale(512))
+    .attr('stroke', 'rgba(255,59,59,0.3)').attr('stroke-dasharray', '2');
+  g.append('text').attr('x', iw + 42).attr('y', yScale(512) + 3)
+    .attr('fill', 'rgba(255,59,59,0.5)')
+    .attr('font-family', 'var(--font-mono)').attr('font-size', '8px').text('512 MiB');
+}
+
+function renderCausalGraph() {
+  const container = document.getElementById('causalGraphSvg');
+  const w = container.parentElement.clientWidth - 40;
+  const h = 300;
+
+  const svg = d3.select('#causalGraphSvg').append('svg')
+    .attr('width', w).attr('height', h);
+
+  const defs = svg.append('defs');
+  defs.append('marker')
+    .attr('id', 'causal-arrow')
+    .attr('viewBox', '0 0 10 10').attr('refX', 5).attr('refY', 5)
+    .attr('markerWidth', 5).attr('markerHeight', 5)
+    .attr('orient', 'auto-start-reverse')
+    .append('path').attr('d', 'M 0 0 L 10 5 L 0 10 z').attr('fill', 'rgba(255,255,255,0.4)');
+
+  // Glow filter for root cause
+  const filter = defs.append('filter').attr('id', 'rootGlow');
+  filter.append('feGaussianBlur').attr('stdDeviation', '4').attr('result', 'blur');
+  filter.append('feMerge').selectAll('feMergeNode')
+    .data(['blur', 'SourceGraphic']).join('feMergeNode')
+    .attr('in', d => d);
+
+  const cx = w / 2;
+  const nodes = [
+    { id: 'billing-service', label: ['billing', 'service'], x: cx, y: 50, color: '#ef4444', tag: 'ROOT CAUSE (X)', tagColor: '#ef4444', glow: true },
+    { id: 'postgres-primary', label: ['postgres', 'primary'], x: cx, y: 140, color: '#ffb800', tag: 'VECTOR (Z)', tagColor: '#ffb800', glow: false },
+    { id: 'permit-api', label: ['permit', 'api'], x: cx, y: 230, color: 'rgba(255,184,0,0.5)', tag: 'DOWNSTREAM (Y)', tagColor: 'var(--text-tertiary)', glow: false },
+    { id: 'transit-scheduler', label: ['transit', 'scheduler'], x: cx + 120, y: 230, color: 'rgba(107,127,163,0.3)', tag: 'UNAFFECTED', tagColor: 'var(--text-tertiary)', glow: false },
+  ];
+
+  const edges = [
+    { from: 0, to: 1, label: 'unreleased db connections' },
+    { from: 1, to: 2, label: 'pool exhaustion → query delays' },
+  ];
+
+  // Draw edges with stagger
+  edges.forEach((e, i) => {
+    const src = nodes[e.from];
+    const tgt = nodes[e.to];
+
+    const line = svg.append('line')
+      .attr('x1', src.x).attr('y1', src.y + 30)
+      .attr('x2', tgt.x).attr('y2', tgt.y - 30)
+      .attr('stroke', 'rgba(255,255,255,0.3)').attr('stroke-width', 1.5)
+      .attr('marker-end', 'url(#causal-arrow)');
+
+    const len = Math.sqrt((tgt.x - src.x) ** 2 + (tgt.y - 30 - src.y - 30) ** 2);
+    line.attr('stroke-dasharray', len).attr('stroke-dashoffset', len)
+      .transition().delay(300 + i * 200).duration(400)
+      .attr('stroke-dashoffset', 0);
+
+    // Edge label
+    const mx = (src.x + tgt.x) / 2;
+    const my = (src.y + 30 + tgt.y - 30) / 2;
+    svg.append('text')
+      .attr('x', mx + 8).attr('y', my)
+      .attr('fill', 'var(--text-tertiary)')
+      .attr('font-family', 'var(--font-mono)').attr('font-size', '8px')
+      .text(`"${e.label}"`)
+      .attr('opacity', 0)
+      .transition().delay(500 + i * 200).duration(200).attr('opacity', 1);
+  });
+
+  // Dotted connection to unaffected
+  svg.append('line')
+    .attr('x1', nodes[2].x + 28).attr('y1', nodes[2].y)
+    .attr('x2', nodes[3].x - 28).attr('y2', nodes[3].y)
+    .attr('stroke', 'rgba(255,255,255,0.1)').attr('stroke-width', 1)
+    .attr('stroke-dasharray', '4,4');
+
+  // Draw nodes with stagger
+  nodes.forEach((n, i) => {
+    const g = svg.append('g')
+      .attr('transform', `translate(${n.x}, ${n.y})`)
+      .attr('opacity', 0);
+
+    const hex = g.append('polygon')
+      .attr('points', hexPoints(0, 0, 28))
+      .attr('fill', `${n.color}20`)
+      .attr('stroke', n.color).attr('stroke-width', 1.5);
+
+    if (n.glow) {
+      hex.attr('filter', 'url(#rootGlow)')
+        .style('animation', 'node-pulse 2s infinite');
+    }
+
+    g.append('text').attr('y', -4).attr('text-anchor', 'middle')
+      .attr('fill', 'var(--text-primary)').attr('font-family', 'var(--font-mono)')
+      .attr('font-size', '9px').attr('font-weight', '600').text(n.label[0]);
+    g.append('text').attr('y', 8).attr('text-anchor', 'middle')
+      .attr('fill', 'var(--text-primary)').attr('font-family', 'var(--font-mono)')
+      .attr('font-size', '9px').attr('font-weight', '600').text(n.label[1]);
+
+    // Tag
+    svg.append('text')
+      .attr('x', n.x + 36).attr('y', n.y + 4)
+      .attr('fill', n.tagColor)
+      .attr('font-family', 'var(--font-mono)').attr('font-size', '9px').attr('font-weight', '600')
+      .text(n.tag)
+      .attr('opacity', 0)
+      .transition().delay(i * 80 + 100).duration(200).attr('opacity', 1);
+
+    g.transition().delay(i * 80).duration(280).attr('opacity', 1);
+  });
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   SCREEN 4 — AGENTS
+   ═══════════════════════════════════════════════════════════════ */
+function renderAgents(container) {
+  container.innerHTML = `
+    <div class="agents-layout">
+      <div class="agents-cards-strip" id="agentCardsStrip"></div>
+      <div class="baseline-container">
+        <div class="baseline-title">Baseline Learning Period</div>
+        <div class="baseline-bar-container">
+          <div class="baseline-bar"><div class="baseline-bar-fill"></div></div>
+          <span class="baseline-label">Complete · 24h</span>
+        </div>
+        <div class="baseline-hours" id="baselineHours"></div>
+      </div>
+      <div class="agent-bus-layout">
+        <div class="agent-bus">
+          <div class="bus-title">Agent Message Bus</div>
+          <div id="agentBusMessages"></div>
+        </div>
+        <div class="consensus-panel">
+          <div class="bus-title">Consensus Output</div>
+          <div id="consensusOutput"></div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  renderAgentCardsFull();
+  renderBaselineHours();
+  renderAgentBus();
+  renderConsensus();
+
+  // Auto-add messages
+  STATE.agentMessageIndex = 4;
+  TIMERS.view_agentBus = setInterval(() => {
+    if (STATE.agentMessageIndex < AGENT_BUS_MESSAGES.length) {
+      STATE.agentMessageIndex++;
+      renderAgentBus();
+    }
+  }, 8000 + Math.random() * 4000);
+}
+
+function renderAgentCardsFull() {
+  const strip = document.getElementById('agentCardsStrip');
+  strip.innerHTML = AGENTS.map(a => {
+    const sparkPts = generateAgentSparkline();
+    return `
+    <div class="agent-card-full">
+      <div class="agent-full-header">
+        <div class="agent-icon-box">${getAgentIcon(a.icon)}</div>
+        <div>
+          <div class="agent-full-name">${a.name}</div>
+          <span class="agent-full-status" style="color:${a.status === 'alert' ? 'var(--danger)' : 'var(--success)'}">${a.status.toUpperCase()}</span>
+        </div>
+      </div>
+      <div class="agent-focus">Monitoring: <span class="mono">${a.focus}</span></div>
+      <div class="agent-inference">${a.lastAction}</div>
+      <div class="agent-sparkline">
+        <span class="agent-sparkline-label">Accuracy 24h</span>
+        <svg viewBox="0 0 100 20"><polyline points="${sparkPts}" fill="none" stroke="var(--cyan)" stroke-width="1.2"/></svg>
+        <span class="mono text-cyan" style="font-size:11px">${a.confidence}%</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function generateAgentSparkline() {
+  const pts = [];
+  for (let i = 0; i < 20; i++) {
+    const x = (i / 19) * 100;
+    const y = 10 - (0.75 + Math.random() * 0.2) * 8 + Math.sin(i * 0.5) * 2;
+    pts.push(`${x},${Math.max(2, Math.min(18, y))}`);
+  }
+  return pts.join(' ');
+}
+
+function renderBaselineHours() {
+  const container = document.getElementById('baselineHours');
+  let html = '';
+  for (let h = 0; h < 24; h++) {
+    // Simulate traffic pattern: peaks at 8 and 18
+    const peak1 = Math.exp(-0.5 * ((h - 8) / 2) ** 2);
+    const peak2 = Math.exp(-0.5 * ((h - 18) / 2) ** 2);
+    const height = 6 + (peak1 + peak2) * 20;
+    const color = (peak1 + peak2) > 0.5 ? 'var(--cyan)' : 'var(--surface-4)';
+    html += `<div class="baseline-hour-bar" style="height:${height}px;background:${color}" title="${h}:00"></div>`;
+  }
+  container.innerHTML = html;
+}
+
+function renderAgentBus() {
+  const container = document.getElementById('agentBusMessages');
+  const messages = AGENT_BUS_MESSAGES.slice(0, STATE.agentMessageIndex);
+  container.innerHTML = messages.map(m => `
+    <div class="bus-message">
+      <div class="bus-msg-header">
+        <span class="bus-msg-agent ${m.agent}">[${m.time}]  ${m.agent}.agent</span>
+        <span>→  ${m.target}</span>
+      </div>
+      <div class="bus-msg-body">${m.text}</div>
+    </div>
+  `).join('');
+  container.scrollTop = container.scrollHeight;
+}
+
+function renderConsensus() {
+  const container = document.getElementById('consensusOutput');
+  container.innerHTML = `
+    <div style="margin-bottom:16px">
+      <div style="font-family:var(--font-mono);font-size:11px;color:var(--cyan);margin-bottom:8px;font-weight:600">FINAL VERDICT</div>
+      <div style="font-family:var(--font-mono);font-size:12px;color:var(--text-secondary);line-height:1.7">
+        <span style="color:var(--text-primary);font-weight:600">Root Cause:</span> billing-service (p=0.87)
+        <br><span style="color:var(--text-primary);font-weight:600">Vector:</span> postgres-primary connection pool
+        <br><span style="color:var(--text-primary);font-weight:600">Symptom:</span> permit-api latency (not causal)
+        <br><span style="color:var(--text-primary);font-weight:600">Severity:</span> <span style="color:var(--danger)">CRITICAL</span>
+        <br><span style="color:var(--text-primary);font-weight:600">Time to failure:</span> T-${formatCountdown(STATE.oomCountdown)}
+      </div>
+    </div>
+    <div style="margin-bottom:16px">
+      <div style="font-family:var(--font-mono);font-size:11px;color:var(--success);margin-bottom:8px;font-weight:600">AGENT CONSENSUS</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <span class="pill pill-danger">memory: ALERT</span>
+        <span class="pill pill-danger">cpu: ALERT</span>
+        <span class="pill pill-success">storage: OK</span>
+        <span class="pill pill-success">log: CONFIRMED</span>
+      </div>
+    </div>
+    <div>
+      <div style="font-family:var(--font-mono);font-size:11px;color:var(--warning);margin-bottom:8px;font-weight:600">EVIDENCE CHAIN</div>
+      <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-tertiary);line-height:1.7">
+        1. RSS linear growth R²=0.94
+        2. 23 unreleased DB handles
+        3. FAISS log matches: 4 (≥0.82)
+        4. SCM backdoor adj: confound eliminated
+        5. CPU independent (ρ=0.03)
+      </div>
+    </div>
+  `;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   SCREEN 5 — CHAOS LAB
+   ═══════════════════════════════════════════════════════════════ */
+function renderChaosLab(container) {
+  container.innerHTML = `
+    <div class="chaos-layout">
+      <div class="chaos-cards-strip" id="chaosCards"></div>
+      <div class="chaos-log-container">
+        <div class="cell-title">Chaos Execution Log</div>
+        <div class="chaos-log" id="chaosLog"></div>
+      </div>
+      <div class="validation-matrix" id="validationMatrix">
+        <table class="matrix-table">
+          <thead>
+            <tr><th>Experiment</th><th>Target</th><th>Metric</th><th>AI Response</th><th>Result</th></tr>
+          </thead>
+          <tbody id="matrixBody"></tbody>
+        </table>
+        <div class="validated-badge" id="validatedBadge">🛡 3/3 VALIDATED</div>
+      </div>
+    </div>
+  `;
+
+  renderChaosCards();
+  renderChaosLog();
+  renderValidationMatrix();
+}
+
+function renderChaosCards() {
+  const container = document.getElementById('chaosCards');
+  container.innerHTML = CHAOS_EXPERIMENTS.map(exp => {
+    const result = STATE.chaosResults[exp.id];
+    const statusCls = result === 'running' ? 'running' : result === 'passed' ? 'passed' : 'ready';
+    const statusText = result === 'running' ? 'RUNNING' : result === 'passed' ? 'PASSED' : 'READY';
+    const canInject = !result && !STATE.chaosRunning;
+
+    return `
+    <div class="chaos-card">
+      <div class="chaos-card-header">
+        <span class="chaos-card-name">${exp.name}</span>
+        <span class="chaos-type-badge ${exp.typeCls}">${exp.type}</span>
+      </div>
+      <div class="chaos-target">Target: <span class="mono">${exp.target}</span> · ${exp.namespace}</div>
+      <div class="chaos-description">${exp.desc}</div>
+      <div class="chaos-expected">Expected: ${exp.expected}</div>
+      ${result === 'running' ? `<div class="chaos-progress"><div class="chaos-progress-fill" id="chaosProgress_${exp.id}" style="width:0%"></div></div>` : ''}
+      <div class="chaos-status-row">
+        <span class="chaos-status ${statusCls}">${statusText}</span>
+        <button class="btn ${canInject ? 'btn-danger' : 'btn-outline'}" ${canInject ? '' : 'disabled'} onclick="runChaosExperiment('${exp.id}')">
+          ${result === 'passed' ? '✓ Complete' : result === 'running' ? 'Running...' : 'Inject →'}
+        </button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderChaosLog() {
+  const container = document.getElementById('chaosLog');
+  if (STATE.chaosLogLines.length === 0) {
+    container.innerHTML = '<span style="color:var(--text-tertiary)">Awaiting chaos injection...</span>';
+    return;
+  }
+  container.innerHTML = STATE.chaosLogLines.map(l =>
+    `<div class="chaos-log-line ${l.cls}">${l.text}</div>`
+  ).join('');
+  container.scrollTop = container.scrollHeight;
+}
+
+function renderValidationMatrix() {
+  const tbody = document.getElementById('matrixBody');
+  tbody.innerHTML = CHAOS_EXPERIMENTS.map(exp => {
+    const passed = STATE.chaosResults[exp.id] === 'passed';
+    return `
+    <tr class="${passed ? 'passed' : ''}">
+      <td>${exp.name}</td>
+      <td class="mono">${exp.target}</td>
+      <td class="mono">${exp.metric}</td>
+      <td>${passed ? exp.aiResponse : '—'}</td>
+      <td class="matrix-result ${passed ? 'pass' : 'pending'}">${passed ? '✓ PASS' : '—'}</td>
+    </tr>`;
+  }).join('');
+
+  // Check if all passed
+  const allPassed = Object.values(STATE.chaosResults).every(r => r === 'passed');
+  if (allPassed) {
+    document.getElementById('validatedBadge').classList.add('show');
+    document.getElementById('validationMatrix').classList.add('celebrate');
+  }
+}
+
+function runChaosExperiment(id) {
+  if (STATE.chaosRunning) return;
+  STATE.chaosRunning = id;
+  STATE.chaosResults[id] = 'running';
+  renderChaosCards();
+
+  const logs = CHAOS_LOG_TEMPLATES[id];
+  let idx = 0;
+
+  function addLine() {
+    if (idx >= logs.length) {
+      STATE.chaosResults[id] = 'passed';
+      STATE.chaosRunning = null;
+      renderChaosCards();
+      renderValidationMatrix();
+      return;
+    }
+    const entry = logs[idx];
+    STATE.chaosLogLines.push({ cls: entry.cls, text: entry.text });
+    renderChaosLog();
+
+    // Update progress
+    const progressEl = document.getElementById(`chaosProgress_${id}`);
+    if (progressEl) {
+      progressEl.style.width = `${((idx + 1) / logs.length) * 100}%`;
+    }
+
+    idx++;
+    if (idx < logs.length) {
+      const nextDelay = logs[idx].delay - entry.delay;
+      TIMERS[`view_chaos_${idx}`] = setTimeout(addLine, nextDelay);
+    } else {
+      TIMERS.view_chaos_final = setTimeout(addLine, 600);
+    }
+  }
+
+  addLine();
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   MODALS & INTERACTIONS
+   ═══════════════════════════════════════════════════════════════ */
+function toggleCluster() {
+  const dd = document.getElementById('clusterDropdown');
+  const sel = document.getElementById('clusterSelector');
+  dd.classList.toggle('show');
+  sel.classList.toggle('open');
+
+  // Close on outside click
+  if (dd.classList.contains('show')) {
+    setTimeout(() => {
+      document.addEventListener('click', closeClusterOnOutside, { once: true });
+    }, 0);
+  }
+}
+
+function closeClusterOnOutside(e) {
+  if (!document.getElementById('clusterSelector').contains(e.target)) {
+    document.getElementById('clusterDropdown').classList.remove('show');
+    document.getElementById('clusterSelector').classList.remove('open');
+  }
+}
+
+function selectCluster(el, name) {
+  document.getElementById('clusterName').textContent = name;
+  document.querySelectorAll('.cluster-option').forEach(o => o.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('clusterDropdown').classList.remove('show');
+  document.getElementById('clusterSelector').classList.remove('open');
+}
+
+function toggleExport() {
+  document.getElementById('exportDropdown').classList.toggle('show');
+}
+
+function openSettings() {
+  document.getElementById('settingsModal').classList.add('show');
+}
+function closeSettings() {
+  document.getElementById('settingsModal').classList.remove('show');
+}
+function openShortcuts() {
+  document.getElementById('shortcutsModal').classList.add('show');
+}
+function closeShortcuts() {
+  document.getElementById('shortcutsModal').classList.remove('show');
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   KEYBOARD SHORTCUTS
+   ═══════════════════════════════════════════════════════════════ */
+document.addEventListener('keydown', (e) => {
+  // Close modals on Esc
+  if (e.key === 'Escape') {
+    closeSettings();
+    closeShortcuts();
+    closeContextPanel();
+    document.getElementById('exportDropdown')?.classList.remove('show');
+    return;
+  }
+
+  // ? for shortcuts
+  if (e.key === '?') {
+    openShortcuts();
+    return;
+  }
+
+  // S for sidebar toggle
+  if (e.key === 's' || e.key === 'S') {
+    if (!e.ctrlKey && !e.metaKey) {
+      const panel = document.getElementById('labelPanel');
+      panel.classList.toggle('open');
+    }
+    return;
+  }
+
+  // G + key navigation
+  if (STATE.lastKey === 'g') {
+    switch(e.key.toLowerCase()) {
+      case 'o': navigate('overview'); break;
+      case 't': navigate('topology'); break;
+      case 'd': navigate('diagnostics'); break;
+      case 'a': navigate('agents'); break;
+      case 'c': navigate('chaos'); break;
+    }
+    STATE.lastKey = null;
+    return;
+  }
+
+  if (e.key === 'g') {
+    STATE.lastKey = 'g';
+    setTimeout(() => { STATE.lastKey = null; }, 800);
+    return;
+  }
+});
+
+/* ═══════════════════════════════════════════════════════════════
+   GLOBAL TIMERS
+   ═══════════════════════════════════════════════════════════════ */
+
+// OOM Countdown — ticks every second
+TIMERS.oomCountdown = setInterval(() => {
+  if (STATE.oomCountdown > 0) {
+    STATE.oomCountdown--;
+  }
+  // Update displays if visible
+  const oomEl = document.getElementById('oomDisplay');
+  if (oomEl) oomEl.textContent = `OOM in ~${formatCountdown(STATE.oomCountdown)}`;
+  const diagOom = document.getElementById('diagOomCountdown');
+  if (diagOom) diagOom.textContent = formatCountdown(STATE.oomCountdown);
+}, 1000);
+
+// Cluster Stress Gauge oscillation
+TIMERS.gauge = setInterval(() => {
+  STATE.clusterStressIndex += STATE.stressDirection * (0.5 + Math.random());
+  if (STATE.clusterStressIndex >= 70) STATE.stressDirection = -1;
+  if (STATE.clusterStressIndex <= 64) STATE.stressDirection = 1;
+  STATE.clusterStressIndex = Math.round(STATE.clusterStressIndex * 10) / 10;
+
+  const needle = document.getElementById('gaugeNeedle');
+  if (needle) {
+    const angle = -180 + (STATE.clusterStressIndex / 100) * 180;
+    needle.setAttribute('transform', `rotate(${angle}, 130, 130)`);
+  }
+  // Update value text
+  const gaugeContainer = document.getElementById('gaugeContainer');
+  if (gaugeContainer) {
+    const valText = gaugeContainer.querySelector('text[font-size="32"]');
+    if (valText) valText.textContent = Math.round(STATE.clusterStressIndex);
+  }
+}, 2000);
+
+// Refresh timer
+TIMERS.refresh = setInterval(() => {
+  STATE.refreshTimer++;
+  if (STATE.refreshTimer >= 15) STATE.refreshTimer = 0;
+  const el = document.getElementById('refreshIndicator');
+  if (el) el.textContent = `Last sync: ${STATE.refreshTimer}s ago`;
+}, 1000);
+
+/* ═══════════════════════════════════════════════════════════════
+   INIT
+   ═══════════════════════════════════════════════════════════════ */
+document.addEventListener('DOMContentLoaded', () => {
+  renderMain();
+});
+</script>
+</body>
+</html>
